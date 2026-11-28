@@ -57,7 +57,7 @@ sha2 = "0.11"
 # the bootstrap image's SSH client (ADR-0010). Pinned exactly: it decides how a host key is
 # checked and a credential is used. ring, not aws-lc-rs; no RSA (the rsa crate has an open
 # timing advisory).
-russh = { version = "=0.65.1", default-features = false, features = ["ring"] }
+russh = { version = "=0.65.2", default-features = false, features = ["ring"] }
 
 [workspace.lints.rust]
 unsafe_code = "forbid"
