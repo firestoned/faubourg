@@ -8,7 +8,7 @@ through a driver chosen by the class's `backend`. Each Host is still one Provide
 banlieue failure domain; the zone is still a label on those failure domains. ADD cycle per item.
 
 **Status: in progress.** ADR-0018 Accepted 2026-11-18; CALM updated. Phases B (the driver seam)
-and C (libvirt) done, but for C's live run (unblocked by banlieue ADR-0157 on 2026-11-27); Firecracker is planned. Firecracker (phase D) is gated on
+and C (libvirt) done, C's live run included (2026-11-30); Firecracker is planned. Firecracker (phase D) is gated on
 banlieue's Firecracker provider (banlieue roadmap 20); phases B and C do not wait for it.
 
 ## Backends in scope
@@ -86,9 +86,13 @@ need per-failure-domain labels and cordon in banlieue first.
       `get`) on Secrets in banlieue's namespace, ADR-0018's amendment closed (2026-11-27);
       `controller-test` covers the refusal without the grant, the label apply that needs none,
       and the create with it; `vap-test` checks the grant is reference-only and namespaced
-- [ ] Live: one libvirt host adopted, then bootstrapped from nothing (R-17), on banlieue v0.6.0
-      or later. First attempt 2026-11-19, adopting a libvirt Provider on the core cluster:
-      refused by banlieue's credentialsRef policy, which the kind tests did not install
+- [x] Live: one libvirt host adopted, then bootstrapped from nothing (R-17 closed), on banlieue
+      v0.6.1 (2026-11-30). First attempt 2026-11-19: refused by banlieue's credentialsRef policy,
+      which the kind tests did not install. The second run adopted an existing libvirt Provider
+      (labels only) and bootstrapped a fresh Debian 13 VM to `Ready` on `ProviderReachable`. It
+      found two faults in `examples/host/install-libvirt.sh`: no package-list refresh on a fresh
+      image (fixed; `make host-scripts-test`, in CI) and the client DN documented in openssl's
+      order, which libvirtd never matches (fixed: `virt-pki-query-dn` gives libvirt's order)
 
 ### D. Firecracker (gated on banlieue roadmap 20)
 
