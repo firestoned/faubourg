@@ -3,12 +3,6 @@
 
 # Preparing a host
 
-!!! warning "The bootstrap Job is not built yet"
-
-    This guide describes the contract the bootstrap Job implements
-    ([ADR-0005](../adr/0005-bootstrap-runs-one-scoped-install-script.md)). The files it
-    places are in `examples/host/` today. The Job itself is roadmap 01.
-
 faubourg prepares a host by running **one shell script**, `/opt/faubourg/install.sh`, as root,
 under **one sudo rule**. The script is yours: the default one installs banlieue's
 host-resident provider, and you can replace it entirely.
@@ -98,6 +92,12 @@ pinned at all is `Failed`, reason `ScriptNotPinned`, and gets no Job.
     then checks the result again with the scoped account. With
     `ssh.revokeAfterBootstrap: true`, it then removes the placement key from that account's
     `~/.ssh/authorized_keys`.
+
+    The key goes right after placement, before the script runs. From then on the host refuses
+    it, so a script that differs from the host's copy cannot be placed: a fixed script after a
+    failed run, or a re-pin rolled out later, fails its Job with "the host refused the
+    placement credential". Authorize the placement key on the host again, out of band, then
+    delete the failed Job.
 
 === "You place it out of band"
 
@@ -239,7 +239,11 @@ rule prepare the host; what differs:
   certificate, key and CA are in libvirt's default paths, sets TLS with the client certificate
   as the only credential, admits only the client DN you set in it, and enables libvirtd's TLS
   socket (never plain TCP). It does not make the server certificate: that is per host, from your
-  PKI, or from a per-host copy of the script kept in a Secret. Set `CLIENT_DN` before pinning it.
+  PKI, or from a per-host copy of the script kept in a Secret. Set `CLIENT_DN` before pinning it,
+  exactly as `virt-pki-query-dn <client certificate>` prints it: libvirt compares the DN in the
+  certificate's own order (`O=example,CN=faubourg-kvm-client`), and openssl's RFC 2253 form, the
+  reverse, never matches. A wrong DN fails closed: libvirtd turns the provider away and the Host
+  never turns `Ready`.
 - **Health** is the provider's `ProviderReachable`, not its heartbeat, which is a pod's.
 - **Drain** cordons the host and reports `MovesUnsupported`: banlieue moves no libvirt VM.
 

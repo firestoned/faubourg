@@ -29,8 +29,10 @@ export PATH
 
 # ----- settings --------------------------------------------------------------------------
 # The subject DN of the client certificate in the zone's credentialsRef Secret, exactly as
-# `openssl x509 -noout -subject -nameopt RFC2253` prints it, minus "subject=". Only it may
-# connect. Empty refuses to run: any certificate the CA signed would otherwise be admitted.
+# libvirt's `virt-pki-query-dn <cert>` prints it: GnuTLS order, as in the certificate
+# (`O=example,CN=faubourg-kvm-client`). openssl's RFC 2253 form is the reverse and never
+# matches. Only it may connect. Empty refuses to run: any certificate the CA signed would
+# otherwise be admitted.
 CLIENT_DN=""
 # Packages, by package manager.
 APT_PACKAGES="libvirt-daemon-system qemu-system-x86 qemu-utils"
@@ -57,8 +59,18 @@ fi
 
 # ----- packages --------------------------------------------------------------------------
 if command -v apt-get >/dev/null 2>&1; then
-    # shellcheck disable=SC2086 # word-split on purpose; root owns the value
-    DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends $APT_PACKAGES >/dev/null
+    # A fresh image ships with empty package lists, so refresh them, but only when something is
+    # missing: a rerun on a prepared host touches no repository.
+    missing=""
+    for p in $APT_PACKAGES; do
+        dpkg-query -W -f='${Status}' "$p" 2>/dev/null | grep -q 'install ok installed' \
+            || missing="$missing $p"
+    done
+    if [ -n "$missing" ]; then
+        DEBIAN_FRONTEND=noninteractive apt-get update -q >/dev/null
+        # shellcheck disable=SC2086 # word-split on purpose; root owns the value
+        DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends $missing >/dev/null
+    fi
 elif command -v dnf >/dev/null 2>&1; then
     # shellcheck disable=SC2086
     dnf install -y -q $DNF_PACKAGES >/dev/null

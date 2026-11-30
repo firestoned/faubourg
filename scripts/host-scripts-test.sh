@@ -1,0 +1,65 @@
+#!/usr/bin/env bash
+# Copyright (c) 2026 Erick Bourgeois, faubourg
+# SPDX-License-Identifier: Apache-2.0
+#
+# host-scripts-test.sh: examples/host/install-libvirt.sh in a fresh Debian container (ADR-0018
+# decision 7). A fresh cloud image ships with empty package lists, which the first live
+# bootstrap of a libvirt host found (2026-11-30): the script must refresh them when a package
+# is missing, and touch no repository when nothing is. The container has no /dev/kvm and no
+# systemd, so a run that gets through the package step stops at the /dev/kvm check: that
+# message is the proof it got there.
+#
+# Needs: podman, and network access for the container's apt.
+#
+# Usage: scripts/host-scripts-test.sh
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+IMAGE="${HOST_SCRIPTS_TEST_IMAGE:-docker.io/library/debian:trixie-slim}"
+CTR=faubourg-host-scripts-test
+DN="CN=faubourg-kvm-client,O=faubourg"
+
+command -v podman >/dev/null 2>&1 || { echo "host-scripts-test: podman not found" >&2; exit 1; }
+
+WORK="$(mktemp -d)"
+cleanup() { podman rm -f "$CTR" >/dev/null 2>&1 || true; rm -rf "$WORK"; }
+trap cleanup EXIT
+
+failures=0
+pass() { echo "ok   $1"; }
+fail() { echo "FAIL $1: $2"; failures=$((failures + 1)); }
+
+# The script as an operator pins it: CLIENT_DN set, nothing else changed.
+sed "s|^CLIENT_DN=\"\"\$|CLIENT_DN=\"$DN\"|" "$ROOT/examples/host/install-libvirt.sh" >"$WORK/install.sh"
+grep -q "^CLIENT_DN=\"$DN\"\$" "$WORK/install.sh" || { echo "host-scripts-test: CLIENT_DN not set" >&2; exit 1; }
+cp "$ROOT/examples/host/install-libvirt.sh" "$WORK/install-unset.sh"
+chmod 0755 "$WORK/install.sh" "$WORK/install-unset.sh"
+
+podman rm -f "$CTR" >/dev/null 2>&1 || true
+podman run -d --name "$CTR" -v "$WORK:/t:ro,Z" "$IMAGE" sleep infinity >/dev/null
+run() { podman exec -i "$CTR" sh -c "$1" </dev/null 2>&1; }
+expect() { # description, command, expected message
+  local out
+  out="$(run "$2" || true)"
+  if grep -qF "$3" <<<"$out"; then pass "$1"; else fail "$1" "$(tail -3 <<<"$out")"; fi
+}
+
+echo "--- fails closed"
+expect "an empty CLIENT_DN is refused" "/t/install-unset.sh" "set CLIENT_DN"
+expect "an argument is refused" "/t/install.sh x" "takes no arguments"
+expect "input on stdin is refused" "echo secret | /t/install.sh" "unexpected input on stdin"
+
+echo "--- a fresh image: empty package lists (live finding, 2026-11-30)"
+run "rm -rf /var/lib/apt/lists/* && mkdir -p /var/lib/apt/lists/partial" >/dev/null
+expect "the packages are installed from empty lists" "/t/install.sh" "/dev/kvm is missing"
+if run "dpkg-query -W -f='\${Status}' libvirt-daemon-system" | grep -q 'install ok installed'; then
+  pass "and libvirt-daemon-system is installed"
+else fail "libvirt-daemon-system" "not installed"; fi
+
+echo "--- a rerun touches no repository"
+run "rm -rf /etc/apt/sources.list /etc/apt/sources.list.d/* /var/lib/apt/lists/*" >/dev/null
+expect "with every package in place and no sources, it still gets past the package step" \
+  "/t/install.sh" "/dev/kvm is missing"
+
+if [ "$failures" -ne 0 ]; then echo "host-scripts-test: $failures failed"; exit 1; fi
+echo "host-scripts-test: all passed"
