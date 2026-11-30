@@ -399,6 +399,8 @@ jobs:
             name: Host controller
           - target: bootstrap-test
             name: Bootstrap image
+          - target: host-scripts-test
+            name: Host scripts
           - target: e2e-test
             name: End to end
     steps:
