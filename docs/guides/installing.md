@@ -34,7 +34,7 @@ Check the install file's signature: it was signed by this repository's release w
 that release tag.
 
 ```sh
-VERSION=v0.1.0
+VERSION=v0.1.8
 gh release download "$VERSION" -R firestoned/faubourg -p "faubourg-$VERSION.yaml*"
 cosign verify-blob "faubourg-$VERSION.yaml" \
   --bundle "faubourg-$VERSION.yaml.bundle" \
@@ -65,7 +65,10 @@ Edit the install file before applying it:
   use to reach the API server. The controller refuses to start without it.
 - In `faubourg-bootstrap-policy` (namespace `faubourg-system`): `scriptSources`, the install
   scripts a Job may run, each pinned by digest, and `apiAudiences`, your API server's token
-  audiences. Leave `image` alone: it is the bootstrap digest the controller uses too.
+  audiences, and `providerServiceAccountPrefixes`, one `banlieue-provider-<class>-` entry per
+  `External` class your zones use, comma-separated (the shipped value covers
+  `cloud-hypervisor`; [ADR-0018](../adr/0018-a-zone-names-its-provider-class.md) decision 5).
+  Leave `image` alone: it is the bootstrap digest the controller uses too.
 
   The shipped `scriptSources` is a placeholder that pins nothing, so no host bootstraps until
   you pin your script ([ADR-0013](../adr/0013-script-content-pinned-and-rolled-out.md)). Pin
@@ -132,6 +135,26 @@ a time and a new pod waits for the Lease.
     ```
 
     The controller is down for those seconds; nothing on the hosts depends on it.
+
+!!! warning "Upgrading from v0.1.7 or earlier"
+
+    - **A parameter was renamed.** `providerServiceAccountPrefix` in `faubourg-bootstrap-policy`
+      is now `providerServiceAccountPrefixes`, a comma-separated list
+      ([ADR-0018](../adr/0018-a-zone-names-its-provider-class.md) decision 5). Carry your value
+      over under the new name. With only the old key, the token policy refuses every provider
+      token, so no Cloud Hypervisor host bootstraps; it fails closed, and adopted hosts are
+      unaffected.
+    - **New in the file:** the `AvailabilityZone` fields `providerClassRef` (immutable once set)
+      and `libvirt`, the `Host` field `maintenance`, the `faubourg-provider-connection` admission
+      policy, and the controller's read of ProviderClasses and VirtualMachines, its
+      VirtualMachineMove writes, and `reference` on Secrets in banlieue's namespace. Applying the
+      file installs all of them.
+    - **Existing zones keep working unchanged:** a zone with no `providerClassRef` uses the
+      controller's `--provider-class` (default `cloud-hypervisor`).
+    - **Two Hosts with one `address` now both fail** with `DuplicateAddress`. Check before
+      upgrading: `kubectl get hosts -o custom-columns=NAME:.metadata.name,ADDRESS:.spec.address`.
+    - **banlieue versions:** draining a host needs banlieue v0.5.7 or later (older reports
+      `MovesUnsupported` and only cordons), and libvirt zones need v0.6.0 or later.
 
 Upgrading to a release with [ADR-0013](../adr/0013-script-content-pinned-and-rolled-out.md)
 (v0.1.2) changes every Host's bootstrap inputs once, so each bootstrapped host re-runs its install

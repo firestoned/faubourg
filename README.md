@@ -65,8 +65,8 @@ More in [`examples/`](examples/) and the [concepts page](docs/concepts.md).
 
 ## Status
 
-Pre-1.0. Released (v0.1.1) and run against one live Cloud Hypervisor host, adopted and then
-bootstrapped from nothing. Every control in the [threat model](docs/security/threat-model.md)
+Pre-1.0. Released (v0.1.8). Run live: a Cloud Hypervisor host adopted and then bootstrapped
+from nothing, and on libvirt, one host adopted and another bootstrapped from nothing. Every control in the [threat model](docs/security/threat-model.md)
 exists; read its accepted risks before deploying, and expect the API to change before 1.0.
 
 | Area | State |
@@ -77,7 +77,7 @@ exists; read its accepted risks before deploying, and expect the API to change b
 | [Bootstrap admission policy](deploy/admission/) and [controller RBAC](deploy/rbac/) ([ADR-0008](docs/adr/0008-bootstrap-jobs-constrained-by-admission-policy.md)) | implemented, tested against a real API server (`make vap-test`) |
 | [Bootstrap image](images/bootstrap/) ([ADR-0010](docs/adr/0010-bootstrap-image.md)) | implemented, tested against a real OpenSSH host (`make bootstrap-test`); released |
 | [Provider creation and the provider's credential](docs/adr/0011-the-hosts-provider-and-its-identity.md) | implemented, tested end to end on kind with the real image (`make e2e-test`) |
-| [Signed images and the install file](docs/guides/installing.md) ([ADR-0012](docs/adr/0012-images-signed-and-published-by-digest.md)) | implemented; v0.1.0 and v0.1.1 released and verified |
+| [Signed images and the install file](docs/guides/installing.md) ([ADR-0012](docs/adr/0012-images-signed-and-published-by-digest.md)) | implemented; released since v0.1.0, each release signed and verifiable |
 | A run against a real hypervisor | done: one host adopted, then bootstrapped from nothing ([roadmap 01](.github/community/01-host-controller-and-bootstrap.md)) |
 | Zone controller ([ADR-0015](docs/adr/0015-zone-controller.md)) and cordon | implemented: zone health, and a cordon banlieue enforces (banlieue v0.5.3 and later), tested on kind ([roadmap 02](.github/community/02-zone-health-and-cordon.md)) |
 | Host drain through banlieue VM moves ([ADR-0017](docs/adr/0017-host-drain-moves-vms-through-banlieue.md)) | implemented on faubourg's side, tested on kind: `maintenance: Drain` cordons the host and asks banlieue to move its VMs one at a time, reporting `Drained`; a zone reports `HostsMatch`; member Providers carry `banlieue.io/zone`. Moves happen once banlieue's mover ships (its ADR-0127 Stage 1) ([roadmap 03](.github/community/03-host-drain-and-vm-moves.md)) |
