@@ -18,6 +18,8 @@
 
 use faubourg_api::host::{BootstrapMethod, HostPhase, HostSpec};
 
+use banlieue_api::banlieue::ProviderDeployment;
+
 use crate::health::ProviderHealth;
 
 /// Reason: the spec failed validation.
@@ -111,6 +113,9 @@ pub struct Observed<'a> {
     pub job: JobState,
     /// What the host's `Provider` says.
     pub provider: ProviderHealth,
+    /// How the host's provider is deployed, which decides what "healthy" rests on and so what
+    /// the messages say (ADR-0018 decision 8).
+    pub deployment: ProviderDeployment,
 }
 
 /// The phase to write, with the reason and message for the Host's `Ready` condition.
@@ -172,10 +177,10 @@ pub fn decide(o: &Observed<'_>) -> Decision {
                 REASON_JOB_FAILED,
                 "the bootstrap Job failed",
             ),
-            JobState::Succeeded => from_provider(o.previous, o.provider, HostPhase::Bootstrapping),
+            JobState::Succeeded => from_provider(o, HostPhase::Bootstrapping),
         },
         // An adopted host has no Job; whatever Job state is observed is not its own.
-        BootstrapMethod::None => from_provider(o.previous, o.provider, HostPhase::Pending),
+        BootstrapMethod::None => from_provider(o, HostPhase::Pending),
     }
 }
 
@@ -207,16 +212,26 @@ fn was_ready(previous: Option<HostPhase>) -> bool {
 
 /// The phase once the host is bootstrapped or adopted: the `Provider` decides. `waiting` is
 /// the phase of a host that has never been ready.
-fn from_provider(
-    previous: Option<HostPhase>,
-    provider: ProviderHealth,
-    waiting: HostPhase,
-) -> Decision {
+fn from_provider(o: &Observed<'_>, waiting: HostPhase) -> Decision {
+    let (previous, provider) = (o.previous, o.provider);
+    // What healthy rests on: the host's own heartbeat for a provider that runs on it, the
+    // provider reaching the host for one that runs in the cluster (ADR-0018 decision 8).
+    let (is_up, to_be_up) = if o.deployment == ProviderDeployment::Managed {
+        (
+            "is Ready and reports reaching the host",
+            "to be Ready and to report reaching the host",
+        )
+    } else {
+        (
+            "is Ready with an Alive heartbeat",
+            "to be Ready with an Alive heartbeat",
+        )
+    };
     if provider.is_healthy() {
         return decision(
             HostPhase::Ready,
             REASON_PROVIDER_HEALTHY,
-            "the host's Provider is Ready with an Alive heartbeat",
+            format!("the host's Provider {is_up}"),
         );
     }
     if !was_ready(previous) {
@@ -230,7 +245,7 @@ fn from_provider(
         return decision(
             waiting,
             REASON_AWAITING_PROVIDER,
-            "waiting for the host's Provider to be Ready with an Alive heartbeat",
+            format!("waiting for the host's Provider {to_be_up}"),
         );
     }
     match provider {
@@ -372,6 +387,7 @@ mod tests {
             zone,
             job,
             provider,
+            deployment: ProviderDeployment::External,
         })
     }
 
@@ -627,6 +643,33 @@ mod tests {
         );
         assert_eq!(d.phase, HostPhase::Ready);
         assert_eq!(d.reason, REASON_PROVIDER_HEALTHY);
+    }
+
+    #[test]
+    fn the_messages_name_the_signal_the_deployment_mode_uses() {
+        // ADR-0018 decision 8: an External provider's heartbeat is the host's; a Managed
+        // provider's is a pod's, and the host is up when the provider reaches it.
+        for (deployment, says, never) in [
+            (ProviderDeployment::External, "Alive heartbeat", "reaching"),
+            (
+                ProviderDeployment::Managed,
+                "reaching the host",
+                "heartbeat",
+            ),
+        ] {
+            for provider in [ProviderHealth::NotReady, ProviderHealth::Healthy] {
+                let d = decide(&Observed {
+                    spec: &adopted(),
+                    previous: None,
+                    zone: ZoneState::Supported,
+                    job: JobState::Absent,
+                    provider,
+                    deployment,
+                });
+                assert!(d.message.contains(says), "{deployment:?}: {}", d.message);
+                assert!(!d.message.contains(never), "{deployment:?}: {}", d.message);
+            }
+        }
     }
 
     #[test]

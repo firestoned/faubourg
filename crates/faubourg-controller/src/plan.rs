@@ -357,18 +357,17 @@ fn phase(
             })
             .or_else(|| class_mismatch(w.own_provider, class))
     });
+    let deployment = backend
+        .as_ref()
+        .map_or(ProviderDeployment::External, |b| b.deployment());
     let mut decision = refusal.clone().unwrap_or_else(|| {
         decide(&Observed {
             spec: &host.spec,
             previous: host.status.as_ref().and_then(|s| s.phase),
             zone,
             job,
-            provider: ProviderHealth::of_labelled_as(
-                w.providers,
-                backend
-                    .as_ref()
-                    .map_or(ProviderDeployment::External, |b| b.deployment()),
-            ),
+            provider: ProviderHealth::of_labelled_as(w.providers, deployment),
+            deployment,
         })
     });
     // No Job until banlieue's operator has given the Provider its identity (decision 2).
@@ -670,7 +669,7 @@ fn condition(
 mod tests {
     use super::*;
     use crate::job::{ANNOTATION_INPUTS, EXIT_SCRIPT_DRIFT, bootstrap_job, job_name};
-    use crate::phase::REASON_PROVIDER_UNREACHABLE;
+    use crate::phase::{REASON_AWAITING_PROVIDER, REASON_PROVIDER_UNREACHABLE};
     use crate::phase::{
         REASON_JOB_FAILED, REASON_JOB_RUNNING, REASON_PROVIDER_AMBIGUOUS, REASON_PROVIDER_HEALTHY,
         REASON_SCRIPT_DRIFT, REASON_ZONE_NOT_FOUND, REASON_ZONE_UNSUPPORTED,
@@ -1748,6 +1747,23 @@ mod tests {
         let p = f.plan();
         assert_eq!(p.decision.phase, HostPhase::Degraded);
         assert_eq!(p.decision.reason, REASON_PROVIDER_UNREACHABLE);
+    }
+
+    #[test]
+    fn a_libvirt_hosts_messages_speak_of_reaching_it_not_of_a_heartbeat() {
+        // Found live: a Ready libvirt Host said "Ready with an Alive heartbeat", which is a
+        // pod's, while its health came from ProviderReachable (decision 8).
+        let mut f = libvirt_fixture(adopted());
+        f.providers = vec![libvirt_provider(false)];
+        let waiting = f.plan().decision;
+        assert_eq!(waiting.reason, REASON_AWAITING_PROVIDER);
+        f.providers = vec![libvirt_provider(true)];
+        let ready = f.plan().decision;
+        assert_eq!(ready.reason, REASON_PROVIDER_HEALTHY);
+        for d in [waiting, ready] {
+            assert!(d.message.contains("reaching the host"), "{}", d.message);
+            assert!(!d.message.contains("heartbeat"), "{}", d.message);
+        }
     }
 
     #[test]
