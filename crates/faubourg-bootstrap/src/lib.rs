@@ -18,7 +18,9 @@ pub mod remote;
 pub mod ssh;
 pub mod steps;
 
-use faubourg_api::bootstrap::{EXIT_FAILED, EXIT_HOST_KEY_REFUSED, EXIT_SCRIPT_DRIFT};
+use faubourg_api::bootstrap::{
+    EXIT_FAILED, EXIT_HOST_KEY_REFUSED, EXIT_PLACEMENT_REFUSED, EXIT_SCRIPT_DRIFT,
+};
 use sha2::{Digest, Sha256};
 
 use crate::steps::Outcome;
@@ -29,6 +31,7 @@ pub fn exit_code(o: Outcome) -> i32 {
         Outcome::Succeeded => 0,
         Outcome::ScriptDrift => EXIT_SCRIPT_DRIFT,
         Outcome::HostKeyRefused => EXIT_HOST_KEY_REFUSED,
+        Outcome::PlacementRefused => EXIT_PLACEMENT_REFUSED,
         Outcome::Failed(..) => EXIT_FAILED,
     }
 }
@@ -54,6 +57,7 @@ mod tests {
         assert_eq!(exit_code(Outcome::Succeeded), 0);
         assert_eq!(exit_code(Outcome::ScriptDrift), 64);
         assert_eq!(exit_code(Outcome::HostKeyRefused), 65);
+        assert_eq!(exit_code(Outcome::PlacementRefused), 68);
         assert_eq!(
             exit_code(Outcome::Failed(Step::Run, 64)),
             1,

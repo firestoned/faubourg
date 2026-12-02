@@ -93,6 +93,10 @@ pub const EXIT_SCRIPT_UNPINNED: i32 = 66;
 /// Exit code: the mounted provider CA is not the one the bootstrap policy pins (ADR-0016), or
 /// holds no certificate. Nothing was connected to. Fails the Job at once.
 pub const EXIT_PROVIDER_CA_UNPINNED: i32 = 67;
+/// Exit code: the host refused the placement credential, typically because an earlier bootstrap
+/// revoked it (ADR-0019 decision 2). Nothing was placed and nothing ran. Fails the Job at once:
+/// only authorizing the key on the host again fixes it.
+pub const EXIT_PLACEMENT_REFUSED: i32 = 68;
 
 /// The bootstrap container's termination message (ADR-0010 decision 7), as JSON.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]

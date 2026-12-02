@@ -44,11 +44,11 @@ pub use faubourg_api::bootstrap::{
     CONTAINER, ENV_ACCEPTED_HOST_KEY, ENV_ADDRESS, ENV_HOST, ENV_HOST_KEY_POLICY, ENV_PORT,
     ENV_PROVIDER, ENV_PROVIDER_API_SERVER, ENV_PROVIDER_CA_SHA256, ENV_PROVIDER_NAMESPACE,
     ENV_PROVIDER_SERVICE_ACCOUNT, ENV_REVOKE_PLACEMENT, ENV_SCRIPT_SHA256, EXIT_HOST_KEY_REFUSED,
-    EXIT_PROVIDER_CA_UNPINNED, EXIT_SCRIPT_DRIFT, EXIT_SCRIPT_UNPINNED, KUBE_API_CA_FILE,
-    KUBE_API_TOKEN_FILE, KUBE_API_TOKEN_SECONDS, KUBE_ROOT_CA_CONFIGMAP, MOUNT_CREDENTIALS,
-    MOUNT_KUBE_API, MOUNT_PLACEMENT, MOUNT_PROVIDER_CA, MOUNT_SCRIPT, PROVIDER_CA_FILE,
-    SCRIPT_FILE, VOLUME_CREDENTIALS, VOLUME_KUBE_API, VOLUME_PLACEMENT, VOLUME_PROVIDER_CA,
-    VOLUME_SCRIPT,
+    EXIT_PLACEMENT_REFUSED, EXIT_PROVIDER_CA_UNPINNED, EXIT_SCRIPT_DRIFT, EXIT_SCRIPT_UNPINNED,
+    KUBE_API_CA_FILE, KUBE_API_TOKEN_FILE, KUBE_API_TOKEN_SECONDS, KUBE_ROOT_CA_CONFIGMAP,
+    MOUNT_CREDENTIALS, MOUNT_KUBE_API, MOUNT_PLACEMENT, MOUNT_PROVIDER_CA, MOUNT_SCRIPT,
+    PROVIDER_CA_FILE, SCRIPT_FILE, VOLUME_CREDENTIALS, VOLUME_KUBE_API, VOLUME_PLACEMENT,
+    VOLUME_PROVIDER_CA, VOLUME_SCRIPT,
 };
 use faubourg_api::bootstrap::{Report, is_fingerprint};
 
@@ -503,6 +503,8 @@ fn failure(job: &Job, pods: &[Pod]) -> JobFailure {
         JobFailure::ScriptUnpinned
     } else if codes.contains(&EXIT_PROVIDER_CA_UNPINNED) {
         JobFailure::ProviderCaUnpinned
+    } else if codes.contains(&EXIT_PLACEMENT_REFUSED) {
+        JobFailure::PlacementRefused
     } else {
         JobFailure::Other
     }
@@ -613,6 +615,7 @@ fn job_spec(labels: BTreeMap<String, String>, pod: PodSpec) -> JobSpec {
                         EXIT_HOST_KEY_REFUSED,
                         EXIT_SCRIPT_UNPINNED,
                         EXIT_PROVIDER_CA_UNPINNED,
+                        EXIT_PLACEMENT_REFUSED,
                     ],
                 }),
                 on_pod_conditions: None,
@@ -1103,7 +1106,8 @@ mod tests {
                 EXIT_SCRIPT_DRIFT,
                 EXIT_HOST_KEY_REFUSED,
                 EXIT_SCRIPT_UNPINNED,
-                EXIT_PROVIDER_CA_UNPINNED
+                EXIT_PROVIDER_CA_UNPINNED,
+                EXIT_PLACEMENT_REFUSED
             ]
         );
     }
@@ -1693,6 +1697,7 @@ mod tests {
         let j = with_conditions(&["Failed"]);
         for (code, want) in [
             (EXIT_SCRIPT_DRIFT, JobFailure::ScriptDrift),
+            (EXIT_PLACEMENT_REFUSED, JobFailure::PlacementRefused),
             (EXIT_HOST_KEY_REFUSED, JobFailure::HostKeyRefused),
             (EXIT_SCRIPT_UNPINNED, JobFailure::ScriptUnpinned),
             (EXIT_PROVIDER_CA_UNPINNED, JobFailure::ProviderCaUnpinned),

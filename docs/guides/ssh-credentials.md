@@ -76,9 +76,15 @@ alike, must see the same key. A refused key fails the Job at once, with reason
 
 ## Revoking the placement key
 
-`ssh.revokeAfterBootstrap: true` makes the Job remove the placement key from the host once
-placement succeeds. What remains is the scoped key, whose only sudo rule runs a script that root
-owns. Compromising that key gains a re-run of the install, nothing more.
+`ssh.revokeAfterBootstrap: true` makes the Job remove the placement key from the host once the
+install script has run successfully; a failed run keeps it, so a fixed script can still be
+placed ([ADR-0019](../adr/0019-placement-key-revocation-and-script-updates.md)). What remains is
+the scoped key, whose only sudo rule runs a script that root owns. Compromising that key gains a
+re-run of the install, nothing more.
+
+The cost: a revoked host cannot take a new script. A later re-pin fails that host's Job with
+`PlacementRefused` and halts the rollout there, until you authorize the placement key on the host
+again ([Changing the script](preparing-a-host.md#changing-the-script)).
 
 ## Logging
 

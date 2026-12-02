@@ -35,3 +35,9 @@ connection open to interception.
 
 - The controller's own RBAC never includes reading Secrets in the credentials namespace.
 - Open: whether to support only SSH certificates once an SSH CA is available.
+
+*Amended 2026-12-01 by [ADR-0019](0019-placement-key-revocation-and-script-updates.md):*
+decision 4 revokes the placement key once the **run** succeeds, not once placement succeeds; a
+failed run keeps it. A host that refuses the placement credential fails the Host with
+`PlacementRefused`. Short-lived placement certificates, the open question above, are ADR-0019's
+path to unattended rollouts and get their own ADR.

@@ -128,6 +128,9 @@ async fn run() -> i32 {
             warn!("ScriptDrift: the install script is not in place; nothing ran");
         }
         Outcome::HostKeyRefused => warn!("the host key was refused; nothing was authenticated"),
+        Outcome::PlacementRefused => {
+            warn!("the host refused the placement credential; nothing was placed and nothing ran");
+        }
         Outcome::Failed(step, status) => warn!(step = ?step, status, "a step failed"),
     }
     if matches!(outcome, Outcome::Succeeded | Outcome::ScriptDrift) {

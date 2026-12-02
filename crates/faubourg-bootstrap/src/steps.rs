@@ -85,6 +85,9 @@ pub enum Outcome {
     ScriptDrift,
     /// The host key was refused (exit 65). Nothing was authenticated.
     HostKeyRefused,
+    /// The host refused the placement credential (exit 68), typically because an earlier
+    /// bootstrap revoked it (ADR-0019). Nothing was placed and nothing ran.
+    PlacementRefused,
     /// A step failed: which one, and its exit status.
     Failed(Step, u32),
 }
@@ -133,14 +136,19 @@ async fn steps<R: Remote>(r: &mut R, plan: &Plan) -> Result<Outcome, R::Error> {
             return Ok(Outcome::Failed(Step::PlaceAccount, 0));
         };
         tracing::info!("placing the run account, the install script and the sudo rule");
-        let o = r
+        let o = match r
             .exec(
                 Who::Placement,
                 &remote::place_account(p.as_root),
                 &remote::account_input(&plan.run_user, key),
                 false,
             )
-            .await?;
+            .await
+        {
+            Ok(o) => o,
+            Err(e) if r.auth_refused(&e) => return Ok(Outcome::PlacementRefused),
+            Err(e) => return Err(e),
+        };
         if o.status != 0 {
             return Ok(Outcome::Failed(Step::PlaceAccount, o.status));
         }
@@ -171,23 +179,27 @@ async fn steps<R: Remote>(r: &mut R, plan: &Plan) -> Result<Outcome, R::Error> {
             tracing::warn!("the install script is still not in place after placement");
             return Ok(Outcome::ScriptDrift);
         }
-        if let Some(blob) = &p.revoke_blob {
-            tracing::info!("removing the placement key from the host");
-            let o = r
-                .exec(Who::Placement, &remote::revoke(), blob.as_bytes(), false)
-                .await?;
-            if o.status != 0 {
-                return Ok(Outcome::Failed(Step::Revoke, o.status));
-            }
-        }
     }
     tracing::info!("running the install script");
     let o = r.exec(Who::Run, remote::RUN, &plan.run_stdin, true).await?;
-    if o.status == 0 {
-        Ok(Outcome::Succeeded)
-    } else {
-        Ok(Outcome::Failed(Step::Run, o.status))
+    if o.status != 0 {
+        // The placement key stays: the next Job can place a fixed script (ADR-0019 decision 1).
+        return Ok(Outcome::Failed(Step::Run, o.status));
     }
+    // Revoke only after the run succeeded, and only when this Job placed (ADR-0019).
+    if let (false, Some(blob)) = (
+        in_place,
+        plan.placement.as_ref().and_then(|p| p.revoke_blob.as_ref()),
+    ) {
+        tracing::info!("removing the placement key from the host");
+        let o = r
+            .exec(Who::Placement, &remote::revoke(), blob.as_bytes(), false)
+            .await?;
+        if o.status != 0 {
+            return Ok(Outcome::Failed(Step::Revoke, o.status));
+        }
+    }
+    Ok(Outcome::Succeeded)
 }
 
 async fn check<R: Remote>(r: &mut R, plan: &Plan) -> Result<bool, R::Error> {
@@ -391,14 +403,48 @@ mod tests {
     }
 
     #[test]
-    fn revoke_follows_a_successful_placement() {
+    fn revoke_follows_a_successful_run() {
+        // ADR-0019 decision 1: place, check, run, and only then revoke.
         let mut f = Fake::new(vec![ok(1), ok(0), ok(0), ok(0), in_place(), ok(0), ok(0)]);
         let p = plan(placement(true, true));
         assert_eq!(run(bootstrap(&mut f, &p)).unwrap(), Outcome::Succeeded);
         let revoke = remote::revoke();
-        assert_eq!(f.commands()[5], (Who::Placement, revoke.as_str()));
-        assert_eq!(f.calls[5].2, b"AAAAblob");
-        assert_eq!(f.commands()[6], (Who::Run, remote::RUN));
+        assert_eq!(f.commands()[5], (Who::Run, remote::RUN));
+        assert_eq!(f.commands()[6], (Who::Placement, revoke.as_str()));
+        assert_eq!(f.calls[6].2, b"AAAAblob");
+    }
+
+    #[test]
+    fn a_failed_run_keeps_the_placement_key() {
+        // Found live: a script that failed after the key was gone could not be fixed by
+        // faubourg. A failed run now leaves the key, so the next Job can place a fixed script.
+        let mut f = Fake::new(vec![ok(1), ok(0), ok(0), ok(0), in_place(), ok(7)]);
+        assert_eq!(
+            run(bootstrap(&mut f, &plan(placement(true, true)))).unwrap(),
+            Outcome::Failed(Step::Run, 7)
+        );
+        let revoke = remote::revoke();
+        assert!(f.commands().iter().all(|c| c.1 != revoke.as_str()));
+    }
+
+    #[test]
+    fn a_refused_placement_credential_is_its_own_outcome() {
+        // ADR-0019 decision 2: a host that revoked the placement key says so.
+        let mut f = Fake::new(vec![ok(1), Err(FakeError::AuthRefused)]);
+        assert_eq!(
+            run(bootstrap(&mut f, &plan(placement(true, true)))).unwrap(),
+            Outcome::PlacementRefused
+        );
+        assert_eq!(f.calls.len(), 2, "nothing is placed and nothing runs");
+        // On a fresh host the run account is refused first; placement is then refused too.
+        let mut f = Fake::new(vec![
+            Err(FakeError::AuthRefused),
+            Err(FakeError::AuthRefused),
+        ]);
+        assert_eq!(
+            run(bootstrap(&mut f, &plan(placement(false, false)))).unwrap(),
+            Outcome::PlacementRefused
+        );
     }
 
     #[test]
@@ -439,8 +485,8 @@ mod tests {
     }
 
     #[test]
-    fn a_failed_revoke_stops_before_the_run() {
-        let mut f = Fake::new(vec![ok(1), ok(0), ok(0), ok(0), in_place(), ok(2)]);
+    fn a_failed_revoke_after_a_successful_run_fails_the_job() {
+        let mut f = Fake::new(vec![ok(1), ok(0), ok(0), ok(0), in_place(), ok(0), ok(2)]);
         assert_eq!(
             run(bootstrap(&mut f, &plan(placement(true, true)))).unwrap(),
             Outcome::Failed(Step::Revoke, 2)
