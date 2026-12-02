@@ -32,10 +32,14 @@ BANLIEUE_URL="https://registry.internal:5000/artifactory/banlieue/${BANLIEUE_VER
 BANLIEUE_SHA256="0000000000000000000000000000000000000000000000000000000000000000"
 # Extra CA for the internal repository; empty to use the system store.
 CA_BUNDLE=""
-# Flags for `banlieue host cloud-hypervisor install` (banlieue ADR-0084), e.g. the VMM and
-# firmware from the same internal repository:
+# The host's settings, which every `banlieue host cloud-hypervisor` verb takes (preflight,
+# install, selftest), e.g. a bridge that is not virbr0, a storage class, a guest budget:
+#   --network-class default=br0 --storage-class default=/srv/banlieue/ch --guest-memory-max 26G
+HOST_FLAGS=""
+# The VMM and firmware release, which only install and selftest take (banlieue ADR-0084), e.g.
+# from the same internal repository:
 #   --vmm-url=https://registry.internal:5000/... --vmm-sha256=...
-INSTALL_FLAGS=""
+RELEASE_FLAGS=""
 # -----------------------------------------------------------------------------------------
 
 DEST_DIR=/opt/faubourg/bin
@@ -129,14 +133,16 @@ if [ -n "$PROVIDER_NAME" ]; then
     BANLIEUE_HOST_PROVIDER_NAMESPACE="$PROVIDER_NAMESPACE"
     export BANLIEUE_HOST_PROVIDER_NAME BANLIEUE_HOST_PROVIDER_NAMESPACE
 fi
-"${DEST_DIR}/banlieue" host cloud-hypervisor preflight
-# shellcheck disable=SC2086 # INSTALL_FLAGS is word-split on purpose; root owns its value
-"${DEST_DIR}/banlieue" host cloud-hypervisor install --provider-binary "$DEST" $INSTALL_FLAGS
+# shellcheck disable=SC2086 # the flags are word-split on purpose; root owns their values
+"${DEST_DIR}/banlieue" host cloud-hypervisor preflight $HOST_FLAGS
+# shellcheck disable=SC2086
+"${DEST_DIR}/banlieue" host cloud-hypervisor install --provider-binary "$DEST" $HOST_FLAGS $RELEASE_FLAGS
 if [ -n "$TOKEN" ]; then
     write_credential "${CRED_DIR}/token" "$TOKEN"
     write_credential "${CRED_DIR}/kubeconfig" "$KUBECONFIG_TEXT
 "
     # shellcheck disable=SC2086
-    "${DEST_DIR}/banlieue" host cloud-hypervisor install --provider-binary "$DEST" $INSTALL_FLAGS
+    "${DEST_DIR}/banlieue" host cloud-hypervisor install --provider-binary "$DEST" $HOST_FLAGS $RELEASE_FLAGS
 fi
-"${DEST_DIR}/banlieue" host cloud-hypervisor selftest
+# shellcheck disable=SC2086
+"${DEST_DIR}/banlieue" host cloud-hypervisor selftest $HOST_FLAGS $RELEASE_FLAGS

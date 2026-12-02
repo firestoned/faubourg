@@ -42,7 +42,10 @@ sudo rule would make it root.
    [banlieue docs](https://firestoned.github.io/banlieue/)).
 
 Edit the settings block at the top: `BANLIEUE_VERSION`, `BANLIEUE_URL`, `BANLIEUE_SHA256`,
-optionally `CA_BUNDLE` for an internal CA, and `INSTALL_FLAGS` for the installer.
+optionally `CA_BUNDLE` for an internal CA, `HOST_FLAGS` for the host's settings (every
+`banlieue host cloud-hypervisor` verb gets them: a bridge other than `virbr0`, a storage class, a
+guest budget, `--allow-virtualized-host` for a lab host that is itself a VM), and `RELEASE_FLAGS`
+for the VMM and firmware (only `install` and `selftest` take them).
 
 ## Publish the script
 
@@ -167,7 +170,7 @@ Exactly one Provider may carry the host's label. With two, the Host reports
 ## Bootstrapping a host that already runs banlieue
 
 Switching an adopted Host to `bootstrap.method: Script` re-runs banlieue's installer on a host
-that has its own settings. The script is shared by every host, so its `INSTALL_FLAGS` must
+that has its own settings. The script is shared by every host, so its `HOST_FLAGS` and `RELEASE_FLAGS` must
 reproduce that host's: a VMM build other than the release's, or a guest budget
 (`--guest-memory-max` and the like). With flags that do not fit, the installer repoints the VMM
 and rewrites the guest slice (accepted risk R-13 in the
@@ -178,10 +181,10 @@ See what it would change first, on the host, with the binary it already runs and
 ```sh
 sudo env BANLIEUE_HOST_PROVIDER_NAME=hv01 BANLIEUE_HOST_PROVIDER_NAMESPACE=banlieue-system \
   /usr/local/bin/banlieue host cloud-hypervisor install --dry-run \
-  --provider-binary /usr/local/bin/banlieue <INSTALL_FLAGS>
+  --provider-binary /usr/local/bin/banlieue <HOST_FLAGS> <RELEASE_FLAGS>
 ```
 
-Every `would write` and `would link` line is a change. Adjust `INSTALL_FLAGS` until the only
+Every `would write` and `would link` line is a change. Adjust the flags until the only
 ones left are those you want. Point the Host's `address` at the host's own sshd and pin its key
 in `knownHosts`: an SSH front end on another address, such as a mesh VPN's, presents a
 different key and is refused.

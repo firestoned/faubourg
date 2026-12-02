@@ -2,12 +2,17 @@
 # Copyright (c) 2026 Erick Bourgeois, faubourg
 # SPDX-License-Identifier: Apache-2.0
 #
-# host-scripts-test.sh: examples/host/install-libvirt.sh in a fresh Debian container (ADR-0018
-# decision 7). A fresh cloud image ships with empty package lists, which the first live
-# bootstrap of a libvirt host found (2026-11-30): the script must refresh them when a package
-# is missing, and touch no repository when nothing is. The container has no /dev/kvm and no
-# systemd, so a run that gets through the package step stops at the /dev/kvm check: that
-# message is the proof it got there.
+# host-scripts-test.sh: faubourg's example host scripts in a fresh Debian container.
+#
+# examples/host/install-libvirt.sh (ADR-0018 decision 7): a fresh cloud image ships with empty
+# package lists, which the first live bootstrap of a libvirt host found (2026-11-30): the script
+# must refresh them when a package is missing, and touch no repository when nothing is. The
+# container has no /dev/kvm and no systemd, so a run that gets through the package step stops at
+# the /dev/kvm check: that message is the proof it got there.
+#
+# examples/host/install.sh: each banlieue verb gets the flags it takes (found live, 2026-12-02:
+# preflight ran without the host settings), checked against a fake banlieue that logs its
+# arguments.
 #
 # Needs: podman, and network access for the container's apt.
 #
@@ -56,10 +61,41 @@ if run "dpkg-query -W -f='\${Status}' libvirt-daemon-system" | grep -q 'install 
   pass "and libvirt-daemon-system is installed"
 else fail "libvirt-daemon-system" "not installed"; fi
 
+# install.sh's case below needs curl; install it while the package sources still exist.
+run 'DEBIAN_FRONTEND=noninteractive apt-get install -y -q curl >/dev/null' >/dev/null
+
 echo "--- a rerun touches no repository"
 run "rm -rf /etc/apt/sources.list /etc/apt/sources.list.d/* /var/lib/apt/lists/*" >/dev/null
 expect "with every package in place and no sources, it still gets past the package step" \
   "/t/install.sh" "/dev/kvm is missing"
+
+echo "--- install.sh: each banlieue verb gets the flags it takes (live finding, 2026-12-02)"
+# preflight and status take the host settings only; install and selftest also take the release
+# (the VMM and firmware). A fake banlieue, pre-placed with its digest mark so nothing is
+# downloaded, logs the arguments each verb gets.
+sed -e 's|^HOST_FLAGS=""$|HOST_FLAGS="--allow-virtualized-host --network-class default=br-zone"|' \
+    -e 's|^RELEASE_FLAGS=""$|RELEASE_FLAGS="--vmm-version v1.0 --vmm-url https://example.com/ch"|' \
+    "$ROOT/examples/host/install.sh" >"$WORK/install-ch.sh"
+chmod 0755 "$WORK/install-ch.sh"
+if grep -q '^HOST_FLAGS="--allow' "$WORK/install-ch.sh" && grep -q '^RELEASE_FLAGS="--vmm' "$WORK/install-ch.sh"; then
+  pass "install.sh has HOST_FLAGS and RELEASE_FLAGS"
+else fail "install.sh's settings" "no HOST_FLAGS or RELEASE_FLAGS to set"; fi
+run 'mkdir -p /opt/faubourg/bin && printf "%s\n" "#!/bin/sh" "echo \"\$*\" >> /tmp/banlieue-calls" >/opt/faubourg/bin/banlieue-v0.0.0 \
+  && chmod 0755 /opt/faubourg/bin/banlieue-v0.0.0 \
+  && echo 0000000000000000000000000000000000000000000000000000000000000000 >/opt/faubourg/bin/banlieue-v0.0.0.source-sha256 \
+  && rm -f /tmp/banlieue-calls' >/dev/null
+out="$(run '/t/install-ch.sh && cat /tmp/banlieue-calls' || true)"
+calls() { grep -E "^host cloud-hypervisor $1( |$)" <<<"$out" || true; }
+if calls preflight | grep -q -- '--allow-virtualized-host --network-class default=br-zone' \
+   && ! calls preflight | grep -q -- '--vmm'; then
+  pass "preflight gets the host flags and no release flags"
+else fail "preflight's flags" "$(calls preflight)"; fi
+if calls install | grep -q -- '--provider-binary /opt/faubourg/bin/banlieue-v0.0.0 --allow-virtualized-host --network-class default=br-zone --vmm-version v1.0 --vmm-url https://example.com/ch'; then
+  pass "install gets the host flags and the release flags"
+else fail "install's flags" "$(calls install)"; fi
+if calls selftest | grep -q -- '--allow-virtualized-host --network-class default=br-zone --vmm-version v1.0'; then
+  pass "selftest gets the host flags and the release flags"
+else fail "selftest's flags" "$(calls selftest)"; fi
 
 if [ "$failures" -ne 0 ]; then echo "host-scripts-test: $failures failed"; exit 1; fi
 echo "host-scripts-test: all passed"
