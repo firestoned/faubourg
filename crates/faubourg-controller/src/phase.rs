@@ -45,6 +45,9 @@ pub const REASON_SCRIPT_UNPINNED: &str = "ScriptUnpinned";
 /// Reason: the mounted provider CA was not the one the bootstrap policy pins, or held no
 /// certificate (ADR-0016). Nothing was connected to.
 pub const REASON_PROVIDER_CA_UNPINNED: &str = "ProviderCAUnpinned";
+/// The host refused the placement credential, typically revoked by an earlier bootstrap
+/// (ADR-0019 decision 2).
+pub const REASON_PLACEMENT_REFUSED: &str = "PlacementRefused";
 /// Reason: the Host's `AvailabilityZone` does not exist.
 pub const REASON_ZONE_NOT_FOUND: &str = "ZoneNotFound";
 /// Reason: the Host's `AvailabilityZone` is refused by its own validation (ADR-0004).
@@ -85,6 +88,8 @@ pub enum JobFailure {
     ScriptUnpinned,
     /// The mounted provider CA was not the pinned one, or held no certificate.
     ProviderCaUnpinned,
+    /// The host refused the placement credential (ADR-0019 decision 2).
+    PlacementRefused,
     /// Anything else: an unreachable host, a refused login, a non-zero script exit.
     Other,
 }
@@ -156,6 +161,12 @@ pub fn decide(o: &Observed<'_>) -> Decision {
                 REASON_SCRIPT_DRIFT,
                 "the host's install script differs from its source and no placement \
                  credential is set; nothing ran",
+            ),
+            JobState::Failed(JobFailure::PlacementRefused) => decision(
+                HostPhase::Failed,
+                REASON_PLACEMENT_REFUSED,
+                "the host refused the placement credential, revoked by an earlier bootstrap; \
+                 authorize the placement key on the host again, then delete the failed Job",
             ),
             JobState::Failed(JobFailure::HostKeyRefused) => decision(
                 HostPhase::Failed,
@@ -299,7 +310,7 @@ mod tests {
         Some(HostPhase::Degraded),
         Some(HostPhase::Failed),
     ];
-    const ALL_JOBS: [JobState; 8] = [
+    const ALL_JOBS: [JobState; 9] = [
         JobState::Absent,
         JobState::Running,
         JobState::Succeeded,
@@ -307,6 +318,7 @@ mod tests {
         JobState::Failed(JobFailure::HostKeyRefused),
         JobState::Failed(JobFailure::ScriptUnpinned),
         JobState::Failed(JobFailure::ProviderCaUnpinned),
+        JobState::Failed(JobFailure::PlacementRefused),
         JobState::Failed(JobFailure::Other),
     ];
     const ALL_HEALTH: [ProviderHealth; 6] = [
@@ -514,6 +526,23 @@ mod tests {
         );
         assert_eq!(d.phase, HostPhase::Failed);
         assert_eq!(d.reason, REASON_HOST_KEY_REFUSED);
+    }
+
+    #[test]
+    fn a_refused_placement_credential_has_its_own_reason() {
+        let d = run(
+            &script(),
+            Some(HostPhase::Ready),
+            JobState::Failed(JobFailure::PlacementRefused),
+            ProviderHealth::Healthy,
+        );
+        assert_eq!(d.phase, HostPhase::Failed);
+        assert_eq!(d.reason, REASON_PLACEMENT_REFUSED);
+        assert!(
+            d.message.contains("authorize the placement key"),
+            "{}",
+            d.message
+        );
     }
 
     #[test]

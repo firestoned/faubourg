@@ -116,3 +116,10 @@ as written, the Job failed before placing anything. Placement now also provision
   without placing anything.
 
 `bootstrap-test` covers a host with no run account.
+
+*Amended 2026-12-01 by [ADR-0019](0019-placement-key-revocation-and-script-updates.md):* the
+steps of decision 6 are check, place, check again, **run, then revoke**: revoke runs only when the
+run exited 0 and this Job placed, and a failed revoke fails the Job (`Revoke`). A placement
+credential the host refuses is its own outcome, exit 68 (`PlacementRefused`), and fails the Job
+at once like 64 to 67. `bootstrap-test` covers a failed run that keeps the key, the revoke after a
+successful run, and a revoked key refused with 68.

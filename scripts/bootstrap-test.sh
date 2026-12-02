@@ -193,16 +193,20 @@ if [ "$(on_host 'awk -F: "\$1 == \"faubourg\" {print \$2}" /etc/shadow')" = "*" 
 else fail "the account's password" "not *"; fi
 bootstrap "the created account then runs without placement" 0 run-kh script-a
 
-echo "--- placement as root, and revoke"
+echo "--- placement as root, and revoke (ADR-0019)"
 fresh_host
-bootstrap "placement as root, then revoke" 0 run-kh script-a place-root "" "" true
 PLACEMENT_BLOB="$(awk '{print $2}' "$WORK/placement.pub")"
+bootstrap "a failing run with revoke set fails the Job" 1 run-kh script-fail place-root "" "" true
+if on_host "grep -qF '$PLACEMENT_BLOB' /root/.ssh/authorized_keys"; then
+  pass "and keeps the placement key, so a fixed script can still be placed"
+else fail "a failed run" "revoked the placement key"; fi
+bootstrap "placement as root, then revoke" 0 run-kh script-a place-root "" "" true
 if on_host "grep -qF '$PLACEMENT_BLOB' /root/.ssh/authorized_keys"; then
   fail "revoke" "the placement key is still in root's authorized_keys"
 else pass "the placement key is gone from root's authorized_keys"; fi
 if on_host "grep -qF '$PLACEMENT_BLOB' /home/admin/.ssh/authorized_keys"; then pass "and only from the account that placed"
 else fail "revoke" "it removed another account's key"; fi
-bootstrap "the revoked key no longer works" 1 run-kh script-b place-root
+bootstrap "a revoked placement key is PlacementRefused" 68 run-kh script-b place-root
 
 echo "--- trust on first use"
 fresh_host

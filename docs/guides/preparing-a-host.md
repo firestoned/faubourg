@@ -90,14 +90,18 @@ pinned at all is `Failed`, reason `ScriptNotPinned`, and gets no Job.
     placement account. The run credential must then be a key, not a password. It writes
     the script and the sudo rule through temporary files, checks the rule with `visudo -cf`,
     then checks the result again with the scoped account. With
-    `ssh.revokeAfterBootstrap: true`, it then removes the placement key from that account's
-    `~/.ssh/authorized_keys`.
+    `ssh.revokeAfterBootstrap: true`, once the script has **run successfully**, it removes the
+    placement key from that account's `~/.ssh/authorized_keys`
+    ([ADR-0019](../adr/0019-placement-key-revocation-and-script-updates.md)). A failed run keeps
+    the key, so a fixed script and a new Job (delete the failed one) place and run with nobody
+    on the host.
 
-    The key goes right after placement, before the script runs. From then on the host refuses
-    it, so a script that differs from the host's copy cannot be placed: a fixed script after a
-    failed run, or a re-pin rolled out later, fails its Job with "the host refused the
-    placement credential". Authorize the placement key on the host again, out of band, then
-    delete the failed Job.
+    Once revoked, the host refuses the key, so a later script that differs from the host's
+    copy (a re-pin rolled out to every host) cannot be placed there: that host's Job fails at
+    once and the Host is `Failed`, reason `PlacementRefused`, and the rollout halts on it.
+    Authorize the placement key on that host again, then delete the failed Job; the rollout
+    goes on. Leave `revokeAfterBootstrap` off if you would rather keep the key authorized
+    (the threat model's A-1).
 
 === "You place it out of band"
 

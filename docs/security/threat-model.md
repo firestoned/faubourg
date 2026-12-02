@@ -4,12 +4,19 @@ SPDX-License-Identifier: Apache-2.0
 -->
 # Threat Model
 
-> **Status:** Living document. Last full pass **2026-11-30**, against the architecture
-> defined by **ADR-0001 … ADR-0018** (all Accepted;
+> **Status:** Living document. Last full pass **2026-12-01**, against the architecture
+> defined by **ADR-0001 … ADR-0019** (all Accepted;
 > ADR-0002, ADR-0005, ADR-0007, ADR-0008, ADR-0009, ADR-0010 and ADR-0011 amended, ADR-0009
 > decision 1 superseded by ADR-0014, ADR-0003 amended after banlieue ADR-0124, ADR-0011 amended
 > by ADR-0016 and after banlieue ADR-0126, ADR-0004 and ADR-0015 amended by ADR-0017,
-> ADR-0002, ADR-0003, ADR-0005, ADR-0007, ADR-0011 and ADR-0017 amended by ADR-0018).
+> ADR-0002, ADR-0003, ADR-0005, ADR-0007, ADR-0011 and ADR-0017 amended by ADR-0018,
+> ADR-0006 and ADR-0010 amended by ADR-0019).
+> Twenty-second pass, for ADR-0019: the bootstrap revokes the placement key only after the
+> install script ran successfully, so a failed run keeps it and a fixed script can be placed
+> without a person on the host; a host that refuses the placement credential is its own outcome
+> (exit 68, `PlacementRefused`), failing the Job at once and halting a rollout there. A-1, two
+> TB-3 rows rewritten, one added, R-19 added (a revoked host needs a person for every re-pin until
+> short-lived placement certificates). No new component, identity, grant or boundary.
 > Twenty-first pass, after the live libvirt test on banlieue v0.6.1 (2026-11-30): a libvirt
 > host was adopted, and another bootstrapped from nothing, which closes R-17. The run found two
 > faults in the example script, both failing closed: it installed nothing from a fresh image's
@@ -116,7 +123,7 @@ To a libvirt host it is banlieue's in-cluster provider, inbound to libvirtd over
 
 | Asset | Why it matters |
 | --- | --- |
-| A-1 Placement credential (`ssh.placementSecretRef`) | Privileged on the host: writes `/opt/faubourg` and `/etc/sudoers.d`. Root-equivalent. |
+| A-1 Placement credential (`ssh.placementSecretRef`) | Privileged on the host: writes `/opt/faubourg` and `/etc/sudoers.d`. Root-equivalent. With `revokeAfterBootstrap`, authorized on the host only until a run succeeds (ADR-0019): across a failed run it stays, until the next Job's run succeeds. |
 | A-2 Scoped run credential (`ssh.secretRef`) | Can run exactly one root-owned script, as the host account placement creates for it (ADR-0010, amended). |
 | A-3 Install script source (ConfigMap or Secret) | Runs as root on every host whose copy is updated, once A-8 pins its content. Root-equivalent across the fleet, with A-8. |
 | A-4 `/opt/faubourg/install.sh` on the host | Root runs it under the sudo rule. |
@@ -295,11 +302,12 @@ flowchart LR
 | The script is in place but writable by someone other than root | E | "In place" requires `root:root 0755` on `/opt/faubourg` and the script, not only the hash (`remote.rs`, `in_place_needs_owner_mode_and_hash`; `bootstrap-test`: "a script made writable is drift, not run"). |
 | An SSH front end other than the host's sshd answers the Host's address (a mesh VPN's SSH, a bastion) | S | It presents a different host key, which `Strict` refuses before authenticating (`hostkey.rs`; `bootstrap-test`: "knownHosts pinning another key is refused"). Seen live: a host's mesh-VPN address was answered by the VPN's own SSH, so the Host names the host's own sshd on another address, pinned in `knownHosts`. Under `TrustOnFirstUse` the front end's key would be pinned instead (R-8). |
 | Re-running the install on a host reverts its local banlieue settings (its VMM build, its guest budget) | T, D | Not prevented: one script serves every host (ADR-0005), so a host's own settings exist only in the script's `INSTALL_FLAGS`. banlieue's installer rewrites only what differs, keeps the host config but `[vmm]`, and shows every write with `--dry-run`; `docs/guides/preparing-a-host.md` says to run it before switching an existing host to `Script`. Accepted, R-13. |
-| A retry loop hammers a host with a refused key, or re-runs after drift | D | `podFailurePolicy` fails the Job at once on exit 64 (`ScriptDrift`) and 65 (host key refused); other failures retry twice; one hour deadline (`job.rs`, `drift_and_a_refused_host_key_fail_the_job_without_retries`). |
+| A retry loop hammers a host with a refused key, or re-runs after drift | D | `podFailurePolicy` fails the Job at once on exit 64 (`ScriptDrift`), 65 (host key refused), 66, 67 and 68 (placement credential refused, ADR-0019); other failures retry twice; one hour deadline (`job.rs`, `drift_and_a_refused_host_key_fail_the_job_without_retries`). |
 | Scoped account rewrites the script it may run as root | E | ADR-0005 decision 3: `/opt/faubourg` and the script are root-owned; sudoers allows only that path with no arguments (`examples/host/sudoers-faubourg`; the image writes the same rule, `remote.rs`, `the_sudo_rule_allows_the_script_and_no_arguments`; `bootstrap-test` checks owner, mode and content). |
 | Script run with attacker arguments | E | Sudo rule forbids arguments (`""`); the script refuses any (`examples/host/install.sh`, `examples/host/install-libvirt.sh`). |
 | A libvirt host is sent a credential, or its script acts on input it should not get | I, T | Its Job carries no provider inputs, so the bootstrap writes nothing to the script's stdin (TB-1, row on a libvirt bootstrap); the example script refuses any stdin and any argument, and takes the one client DN it admits from its own root-owned settings (`examples/host/install-libvirt.sh`). |
-| Privileged placement key left on the host | E | `revokeAfterBootstrap` removes it from the placing account's `authorized_keys` right after a successful placement, and a `grep` error leaves the file untouched (`remote.rs`, `steps.rs`; `bootstrap-test`: the key is gone, only from that account, and no longer works). A password placement credential cannot be revoked by key: prefer a key. |
+| Privileged placement key left on the host | E | `revokeAfterBootstrap` removes it from the placing account's `authorized_keys` once the install script has run successfully, only when this Job placed, and a `grep` error leaves the file untouched (`remote.rs`; `steps.rs`, `revoke_follows_a_successful_run`, `a_failed_revoke_after_a_successful_run_fails_the_job`; `bootstrap-test`: the key is gone, only from that account, and a revoked key is refused with 68). A failed run keeps it on purpose so a fixed script can be placed (`a_failed_run_keeps_the_placement_key`; `bootstrap-test`): it stays authorized while the Host is `Failed`, until a later run succeeds or the operator removes it. A password placement credential cannot be revoked by key: prefer a key. |
+| A revoked host never takes a new script, so a fix in the script (a security update of banlieue) does not reach it | T, D | Not prevented, made visible: the host refuses the placement credential, the Job exits 68 and fails at once, the Host is `Failed` with `PlacementRefused` naming what to do, and a rollout halts there (ADR-0013) rather than skipping it (`steps.rs`, `a_refused_placement_credential_is_its_own_outcome`; `job.rs`; `phase.rs`, `a_refused_placement_credential_has_its_own_reason`). Accepted, R-19. |
 
 ### TB-4: install script → artifact repository
 
@@ -415,6 +423,7 @@ flowchart LR
 | R-16 | A libvirt zone has one client credential (A-16) for all its hosts (ADR-0018 decision 6), so its leak, or banlieue's libvirt workload's compromise, reaches every host of the zone, and revoking it means rotating it for the zone. A compromised controller can also point a zone's Providers at another zone's `faubourg-` credential; the policy bounds it to credentials made for faubourg, not to the zone's own. | A per-Host credential (an optional Host field under the same prefix rule), or the policy binding a credential to a zone. |
 | R-17 | Closed 2026-11-30: on a live cluster running banlieue v0.6.1, faubourg adopted a libvirt host (labels only, its connection untouched) and bootstrapped another from nothing: it created the Provider with the zone's `faubourg-` credential and CA, admitted on the controller's `reference` grant, ran `install-libvirt.sh`, and the Host turned `Ready` on the provider's `ProviderReachable`. libvirtd admitted only the zone's client DN, once the DN was given in libvirt's order. A banlieue older than v0.6.0 still refuses the write and fails closed (`ProviderApplyRefused`). A host's server certificate and key stay the operator's (A-17). | (closed) |
 | R-18 | `DuplicateAddress` compares the literal address: one machine named once by a DNS name and once by an IP is two Hosts, two Providers and capacity counted twice (ADR-0018 decision 10, by design: no reconcile depends on DNS). | banlieue publishes a host identity (a machine ID) on its failure domains. |
+| R-19 | A host whose placement key was revoked needs a person to authorize it again for every re-pin of its script, including one that carries a security fix; until then the rollout halts there (`PlacementRefused`). Operators who want unattended rollouts can leave `revokeAfterBootstrap` off, which keeps A-1 authorized on the host. | Short-lived placement certificates from an SSH CA (ADR-0019 option (c), its own ADR) remove the standing key and the manual step. |
 | R-6 | Whoever administers the admission policy, its binding or A-8 (cluster-admin) can switch the protection off. | Never: that role is the root of trust for the cluster. |
 
 ## 9. Assumptions and out of scope
@@ -470,3 +479,4 @@ flowchart LR
 | 2026-11-19 | 0001 … 0018 | Nineteenth pass: the ADR-0018 amendment after the first live libvirt test. banlieue's `banlieue-provider-credentialsref-authorization` refused faubourg's label apply on an adopted libvirt Provider, which the kind tests could not see. A refused Provider write now fails the Host (`ProviderApplyRefused`), and `controller-test` runs with banlieue's policy. One TB-1 row; R-17 rewritten around banlieue ADR-0157. No new component, grant or boundary; diagram unchanged. |
 | 2026-11-27 | 0001 … 0018 | Twentieth pass: the ADR-0018 amendment closed on banlieue v0.6.1 (ADR-0157 shipped; `banlieue-api` `=0.6.1`, the vendored credentialsRef policy refreshed). The controller gains `reference` on Secrets in banlieue's namespace, and still reads none; `faubourg-provider-connection` is that grant's bound. A label apply no longer needs any grant. A-9, the TB-1 edge and its text, three TB-1 rows (one new: the grant used for anything else), a hardening line, one assumption, R-17 narrowed to the live test. No new component, asset, actor or boundary. |
 | 2026-11-30 | 0001 … 0018 | Twenty-first pass: the live libvirt test (roadmap 04) on banlieue v0.6.1. One libvirt host adopted, one bootstrapped from nothing; **R-17 closed**. Two faults in `examples/host/install-libvirt.sh`, both failing closed, fixed: no package-list refresh on a fresh image (`make host-scripts-test`, new in CI), and the client DN documented in openssl's order instead of libvirt's. The component row for the example script updated. No new component, asset, actor, grant or boundary; diagram unchanged. |
+| 2026-12-01 | 0001 … 0019 | Twenty-second pass: ADR-0019 (Accepted; ADR-0006 decision 4 and ADR-0010 decision 6 amended). The placement key is revoked after a successful run, not after placement; a refused placement credential is exit 68, `PlacementRefused`, failing the Job at once and halting a rollout. A-1 widened (the key across a failed run), two TB-3 rows rewritten (the standing key, the fail-fast codes), one TB-3 row added (a revoked host takes no new script), R-19 added. No new component, identity, grant or boundary; diagram unchanged. |
