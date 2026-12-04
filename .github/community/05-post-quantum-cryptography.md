@@ -8,8 +8,10 @@ establishment on every channel faubourg opens, refused instead of downgraded; po
 signatures where the protocol has them; a recorded exception everywhere else. ADD cycle per
 item.
 
-**Status: not started.** Audit done 2026-12-03 against v0.1.8 (ADR-0001 … ADR-0019); the rule
-is written; no ADR yet.
+**Status: in progress.** Audit done 2026-12-03 against v0.1.8 (ADR-0001 … ADR-0019). ADR-0020
+Accepted 2026-12-03; phase A done, phase B (SSH) done but for its live run, phase D's accepted
+risks written. Phase C (TLS to the Kubernetes API) is next. The audit table below is the state
+before ADR-0020: rows 1 and 2 are closed by phase B.
 
 ## Audit: where faubourg stands (2026-12-03)
 
@@ -41,49 +43,50 @@ can ship today.
 
 ## Open questions
 
-- [ ] **Hosts without `mlkem768x25519-sha256`.** OpenSSH before 9.9 (Debian 12 ships 9.2) has
-      only `sntrup761x25519-sha512`, which russh does not implement. Refuse them outright, or
-      allow an explicit per-Host classical exchange that sets a condition, the way a password
-      sets `WeakCredential`? Proposed: an explicit opt-out with a condition, decided in the ADR.
-- [ ] **`ring` or `aws-lc-rs`.** ADR-0010 and the threat model (§7) chose `ring` and say
-      `aws-lc-rs` is not in the tree. Row 5 needs `aws-lc-rs` for kube's rustls. That brings a C
-      and assembly library into two static `scratch` images: build toolchain, licences against
-      the `cargo deny` allowlist, and the musl build all need checking. Does russh move to it
-      too, so the tree has one backend, or stay on `ring`?
-- [ ] **Require or prefer on TLS.** Preferring `X25519MLKEM768` is a feature flag. Refusing a
-      classical group means building the rustls `ClientConfig` ourselves and handing it to
-      kube, and it sets a minimum Kubernetes version. Is that minimum acceptable, and what is it?
-- [ ] **Pure ML-KEM or hybrid only.** The rule allows both; the ADR picks what faubourg offers.
-      Proposed: hybrid only, until a pure exchange is standard in both OpenSSH and TLS.
+- [x] **Hosts without `mlkem768x25519-sha256`.** OpenSSH before 9.9 (Debian 12 ships 9.2) has
+      only `sntrup761x25519-sha512`, which russh does not implement. **An explicit per-Host
+      opt-out**, `spec.ssh.keyExchange: Classical`, flagged by `WeakKeyExchange` (ADR-0020
+      decision 4).
+- [x] **`ring` or `aws-lc-rs`.** **`aws-lc-rs` for TLS only; russh stays on `ring`** (ADR-0020
+      decision 7). Spiked on the build host: both binaries build static in the release Alpine
+      image with no extra package, and `cargo deny check` stays green.
+- [x] **Require or prefer on TLS.** **Require** (ADR-0020 decision 6): a rustls provider whose
+      only group is `X25519MLKEM768`, installed before kube builds a client. Minimum Kubernetes
+      1.33 (an API server built with Go 1.24 or later).
+- [x] **Pure ML-KEM or hybrid only.** **Hybrid only** (ADR-0020 decision 1).
 
 ## Work
 
 ### A. Architecture
 
-- [ ] ADR-0020: faubourg's post-quantum policy. Hybrid ML-KEM key exchange required on SSH and
+- [x] ADR-0020: faubourg's post-quantum policy. Hybrid ML-KEM key exchange required on SSH and
       on TLS to the API server; the downgrade answer; the crypto backend; the exception
       register for signatures; amendment notes on ADR-0006, ADR-0010 and ADR-0012
-- [ ] CALM: the key exchange each relationship requires, on the bootstrap-to-host and the
-      controller-to-API relationships; `make calm-validate`, `make calm-diagrams`
-- [ ] `CONTRIBUTING.md` and `docs/development.md` point at the rule
+- [x] CALM: the key exchange the bootstrap-to-host relationship requires; `make
+      calm-validate`, `make calm-diagrams`
+- [ ] CALM: the same on the controller-to-API relationships, with phase C
+- [x] `CONTRIBUTING.md` and `docs/development.md` point at the rule
 
 ### B. SSH: require the hybrid exchange (rows 1 and 2)
 
-- [ ] Failing tests first: a unit test that the client's `Preferred` lists only
+- [x] Tests first: unit tests that the client's `Preferred` lists only
       `mlkem768x25519-sha256` (and the extension markers) for key exchange, and only 256-bit
-      ciphers; `bootstrap-test` cases against an sshd restricted to `curve25519-sha256`
-      (refused, nothing authenticated) and to `aes128-ctr` (refused)
-- [ ] An explicit `Preferred` in `ssh.rs` instead of russh's default, so a russh bump cannot
+      ciphers; `bootstrap-test` cases against an sshd restricted to `curve25519-sha256`, to a
+      finite-field group and to `aes128-ctr` (each refused, nothing authenticated)
+- [x] An explicit `Preferred` in `ssh.rs` instead of russh's default, so a russh bump cannot
       widen what is offered
-- [ ] A refused exchange is its own outcome: an exit code and a Host reason (as 65 is
-      `HostKeyRefused`), failing the Job at once; logged with the Host name, never a command line
-- [ ] The opt-out, if ADR-0020 allows one: a field on `spec.ssh`, a condition, an admission
-      rule, `make crds`, `vap-test`
-- [ ] The negotiated key exchange in the bootstrap's log line and termination message, so a
-      run says what it got
-- [ ] Docs: `docs/guides/preparing-a-host.md` and `docs/guides/ssh-credentials.md` state the
-      minimum OpenSSH; `test/sshd/Containerfile` on a base that has it
+- [x] A refused exchange is its own outcome: exit 69 and the Host reason `KeyExchangeRefused`,
+      failing the Job at once; the log lists what the host offered, never a command line
+- [x] The opt-out: `spec.ssh.keyExchange: Classical`, the `WeakKeyExchange` condition, `make
+      crds`. No admission rule was needed: the bootstrap policy already admits only literal
+      environment values, and an absent or unknown `FAUBOURG_KEY_EXCHANGE` is the strict one or
+      refused
+- [x] The negotiated key exchange in the bootstrap's log and termination message
+- [x] Docs: `docs/guides/preparing-a-host.md` and `docs/guides/ssh-credentials.md` state the
+      minimum OpenSSH; `test/sshd/Containerfile`'s Alpine base already has it
 - [ ] Live: one host bootstrapped with the exchange required
+- [ ] `controller-test` or `e2e-test`: a Host with `keyExchange: Classical` on kind, its Job's
+      environment and its condition (unit-tested today)
 
 ### C. TLS to the Kubernetes API (row 5)
 
@@ -108,7 +111,8 @@ Nothing to implement until an upstream ships. Each row becomes an accepted risk 
 | 6, 7 | X.509 chains for the API server and the provider CA; ServiceAccount token signatures | Kubernetes issues no ML-DSA certificates or tokens | a Kubernetes release issues them and the rustls backend in use verifies them |
 | 11 | Cosign keyless signatures, Fulcio, Rekor, GitHub attestations | Sigstore's public instance and GitHub sign with ECDSA | Sigstore's public instance offers a post-quantum or hybrid signature |
 
-- [ ] The three accepted risks written, in the pass that closes ADR-0020
+- [x] The accepted risks written (threat model R-21 and R-23), with R-20 for the opt-out and
+      R-22 for TLS until phase C
 - [ ] A recheck of this table at every release: a line in the release checklist
 
 ### E. What faubourg configures or depends on (rows 8, 9, 10)
@@ -127,8 +131,10 @@ Nothing to implement until an upstream ships. Each row becomes an accepted risk 
       prove not enough)
 - [ ] Dependabot: russh, rustls and the crypto backend in one reviewed group, with this
       roadmap's inventory rechecked in the same pull request
-- [ ] Threat-model full pass for ADR-0020: TB-1, TB-3, TB-6, §7 hardening (the `ring` line),
-      §8 accepted risks, the stamp bumped
+- [x] Threat-model full pass for ADR-0020 decisions 1 to 5 and 8 (twenty-third pass,
+      2026-12-03)
+- [ ] Threat-model full pass for decisions 6 and 7, with phase C: TB-1, TB-6, §7 hardening
+      (the `ring` line), R-22 closed, the stamp bumped
 - [ ] README status table row; this board row to done
 
 ## Out of scope

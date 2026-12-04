@@ -113,7 +113,7 @@
       "unique-id": "service-ssh",
       "node-type": "service",
       "name": "sshd",
-      "description": "The host's SSH daemon. Reached only by bootstrap Jobs, and optionally closed to faubourg after bootstrap (ssh.revokeAfterBootstrap)."
+      "description": "The host's SSH daemon. Reached only by bootstrap Jobs, and optionally closed to faubourg after bootstrap (ssh.revokeAfterBootstrap). Must offer mlkem768x25519-sha256 (OpenSSH 9.9 or later) unless its Host opts out (ADR-0020)."
     },
     {
       "unique-id": "service-banlieue-host-provider",
@@ -385,7 +385,7 @@
     },
     {
       "unique-id": "rel-job-ssh",
-      "description": "SSH (CALM has no SSH protocol value). Strict host key verification (or recorded TOFU). Placement with the privileged credential when needed, then the one scoped sudo command; no CR field reaches a shell (ADR-0005). Host key verified before any authentication (ADR-0010 decision 4). The same for every backend (ADR-0018 decision 4).",
+      "description": "SSH (CALM has no SSH protocol value). Strict host key verification (or recorded TOFU). Placement with the privileged credential when needed, then the one scoped sudo command; no CR field reaches a shell (ADR-0005). Host key verified before any authentication (ADR-0010 decision 4). The same for every backend (ADR-0018 decision 4). Key exchange: only the hybrid mlkem768x25519-sha256, with 256-bit ciphers; a host that shares none is refused before anything is authenticated (exit 69, KeyExchangeRefused), unless its Host sets ssh.keyExchange: Classical, which adds curve25519-sha256 and a WeakKeyExchange condition (ADR-0020).",
       "relationship-type": {
         "connects": {
           "source": {

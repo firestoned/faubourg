@@ -16,7 +16,7 @@
 
 use banlieue_api::banlieue::{Provider, ProviderClass, ProviderDeployment};
 use faubourg_api::host::{
-    BootstrapMethod, Host, HostKeyPolicy, HostPhase, HostStatus, REASON_INVALID_NAME,
+    BootstrapMethod, Host, HostKeyPolicy, HostPhase, HostStatus, KeyExchange, REASON_INVALID_NAME,
 };
 use faubourg_api::policy::Policy;
 use faubourg_api::zone::AvailabilityZone;
@@ -44,6 +44,11 @@ use crate::provider::{
 pub const CONDITION_READY: &str = "Ready";
 /// The Host condition saying whether it runs its current bootstrap inputs (ADR-0013).
 pub const CONDITION_BOOTSTRAP_CURRENT: &str = "BootstrapCurrent";
+/// The Host condition present, and `True`, while the Host allows a classical SSH key exchange
+/// (ADR-0020 decision 4). Absent otherwise.
+pub const CONDITION_WEAK_KEY_EXCHANGE: &str = "WeakKeyExchange";
+/// Reason: `spec.ssh.keyExchange` is `Classical`.
+pub const REASON_CLASSICAL_ALLOWED: &str = "ClassicalAllowed";
 /// Reason: the last successful bootstrap was under the current inputs.
 pub const REASON_BOOTSTRAP_CURRENT: &str = "Current";
 /// Reason: the current inputs' Job has not succeeded yet.
@@ -226,6 +231,12 @@ pub fn plan(w: &World<'_>) -> Result<Plan, NotPersisted> {
             bootstrapped_inputs,
             bootstrap,
             drained: w.drained.cloned(),
+            weak_key_exchange: script
+                && host
+                    .spec
+                    .ssh
+                    .as_ref()
+                    .is_some_and(|s| s.key_exchange == KeyExchange::Classical),
         },
         w.now,
     );
@@ -584,6 +595,8 @@ struct Recorded {
     bootstrap: Option<(bool, &'static str, &'static str)>,
     /// `Drained`, while the Host is draining.
     drained: Option<Drained>,
+    /// `WeakKeyExchange`, while a bootstrapped Host allows a classical key exchange.
+    weak_key_exchange: bool,
 }
 
 /// The status a decision makes. Fields the reconciler does not decide are carried over.
@@ -621,6 +634,18 @@ fn status(
             drained.status,
             drained.reason,
             &drained.message,
+            generation,
+            now,
+        ));
+    }
+    if r.weak_key_exchange {
+        conditions.push(condition(
+            previous,
+            CONDITION_WEAK_KEY_EXCHANGE,
+            true,
+            REASON_CLASSICAL_ALLOWED,
+            "spec.ssh.keyExchange is Classical: a bootstrap may use an exchange a quantum \
+             computer can break later. Upgrade the host to OpenSSH 9.9 or later and remove it",
             generation,
             now,
         ));
@@ -731,6 +756,7 @@ mod tests {
                     placement_secret_ref: None,
                     host_key_policy: HostKeyPolicy::Strict,
                     revoke_after_bootstrap: false,
+                    key_exchange: KeyExchange::PostQuantum,
                 }),
                 bootstrap: BootstrapSpec::default(),
                 cordoned: false,
@@ -1180,6 +1206,29 @@ mod tests {
                 .conditions
                 .iter()
                 .any(|c| c.type_ == CONDITION_DRAINED)
+        );
+    }
+
+    /// ADR-0020 decision 4: the opt-out is visible on the Host for as long as it is set.
+    #[test]
+    fn a_host_that_allows_a_classical_exchange_says_so() {
+        let weak = |f: &Fixture| {
+            f.plan()
+                .status
+                .conditions
+                .into_iter()
+                .find(|c| c.type_ == CONDITION_WEAK_KEY_EXCHANGE)
+        };
+        let mut f = Fixture::new(host(1));
+        assert!(weak(&f).is_none(), "absent by default");
+        f.host.spec.ssh.as_mut().unwrap().key_exchange = KeyExchange::Classical;
+        let c = weak(&f).expect("WeakKeyExchange");
+        assert_eq!(c.status, "True");
+        assert_eq!(c.reason, REASON_CLASSICAL_ALLOWED);
+        assert_eq!(
+            f.plan().status.conditions[0].type_,
+            CONDITION_READY,
+            "Ready stays first"
         );
     }
 

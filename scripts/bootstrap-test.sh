@@ -54,9 +54,11 @@ echo "bootstrap-test: building the test sshd host"
 podman build -q -t "$SSHD_IMG" "$WORK/sshd-ctx" >/dev/null
 podman network create "$NET" >/dev/null 2>&1 || true
 
-fresh_host() { # a host with nothing placed
+fresh_host() { # a host with nothing placed; [sshd option], as `Keyword=value`
+  local cmd=()
+  [ -n "${1:-}" ] && cmd=(/usr/sbin/sshd -D -e -o "$1")
   podman rm -f "$SSHD" >/dev/null 2>&1 || true
-  podman run -d --name "$SSHD" --network "$NET" --network-alias sshd "$SSHD_IMG" >/dev/null
+  podman run -d --name "$SSHD" --network "$NET" --network-alias sshd "$SSHD_IMG" "${cmd[@]}" >/dev/null
   for _ in $(seq 1 30); do
     podman logs "$SSHD" 2>&1 | grep -q 'Server listening' && return 0
     sleep 0.5
@@ -102,7 +104,8 @@ fail() { echo "FAIL $1: $2"; failures=$((failures + 1)); }
 
 # bootstrap name, want-exit, run-cred, script, [placement-cred], [policy], [accepted], [revoke]
 # The pinned digest is the mounted script's own, as the bootstrap policy would have it
-# (ADR-0013), unless PIN overrides it.
+# (ADR-0013), unless PIN overrides it. KEX, when set, is the Job's FAUBOURG_KEY_EXCHANGE
+# (ADR-0020); unset, the Job says nothing, as for a Host that does not opt out.
 LAST_LOG=""; LAST_REPORT=""
 bootstrap() {
   local name=$1 want=$2 run=$3 scr=$4 place=${5:-} policy=${6:-Strict} accepted=${7:-} revoke=${8:-false}
@@ -119,6 +122,7 @@ bootstrap() {
     -e FAUBOURG_SCRIPT_SHA256="$pin")
   [ -n "$place" ] && args+=(-v "$WORK/$place:/var/run/faubourg/placement:ro")
   [ -n "$accepted" ] && args+=(-e FAUBOURG_ACCEPTED_HOST_KEY="$accepted")
+  [ -n "${KEX:-}" ] && args+=(-e FAUBOURG_KEY_EXCHANGE="$KEX")
   podman run "${args[@]}" "$IMG" >"$log" 2>&1 || got=$?
   LAST_LOG="$log"; LAST_REPORT="$(cat "$term")"
   if [ "$got" = "$want" ]; then pass "$name (exit $got)"
@@ -126,6 +130,7 @@ bootstrap() {
 }
 on_host() { podman exec "$SSHD" sh -c "$1"; }
 reported() { [ "$(jq -r '.hostKey // empty' <<<"$LAST_REPORT")" = "$HOST_FP" ]; }
+negotiated() { [ "$(jq -r '.keyExchange // empty' <<<"$LAST_REPORT")" = "$1" ]; }
 
 echo "--- the image"
 if podman image inspect "$IMG" --format '{{.Config.User}}' | grep -qx '65532:65532'; then
@@ -217,6 +222,37 @@ if reported; then pass "the reported key is the host's"; else fail "the TOFU rep
 bootstrap "the pinned key is accepted" 0 run-nokh script-a "" TrustOnFirstUse "$HOST_FP"
 bootstrap "another pinned key is refused" 65 run-nokh script-a "" TrustOnFirstUse \
   "$(ssh-keygen -lf "$WORK/stranger.pub" | awk '{print $2}')"
+
+echo "--- key exchange (ADR-0020)"
+HYBRID=mlkem768x25519-sha256
+bootstrap "a current OpenSSH host bootstraps" 0 run-nokh script-a "" TrustOnFirstUse "$HOST_FP"
+if negotiated "$HYBRID" && grep -qF "$HYBRID" "$LAST_LOG"; then
+  pass "on the hybrid ML-KEM exchange, reported and logged"
+else fail "the negotiated exchange" "$LAST_REPORT"; fi
+KEX=Classical bootstrap "Classical still bootstraps it" 0 run-nokh script-a "" TrustOnFirstUse "$HOST_FP"
+if negotiated "$HYBRID"; then pass "and still on the hybrid exchange: the opt-out is a fallback"
+else fail "Classical against a current host" "$LAST_REPORT"; fi
+KEX=classical bootstrap "an unknown FAUBOURG_KEY_EXCHANGE is refused" 1 run-kh script-a
+if grep -qiF 'negotiated' "$LAST_LOG"; then fail "the unknown value" "the image reached the host"
+else pass "before connecting"; fi
+
+fresh_host KexAlgorithms=curve25519-sha256
+bootstrap "a host without the hybrid exchange is KeyExchangeRefused" 69 run-kh script-a place-admin
+if grep -qF 'OpenSSH 9.9' "$LAST_LOG"; then pass "and the log says what the host needs"
+else fail "the refusal's log" "$(tail -3 "$LAST_LOG")"; fi
+if grep -qiE 'host key accepted|placing' "$LAST_LOG" || on_host 'test -e /opt/faubourg/install.sh'; then
+  fail "a refused exchange" "something was authenticated or placed"
+else pass "nothing was authenticated and nothing was placed"; fi
+KEX=PostQuantum bootstrap "and with PostQuantum said out loud" 69 run-kh script-a place-admin
+KEX=Classical bootstrap "Classical bootstraps it" 0 run-kh script-a place-admin
+if negotiated curve25519-sha256; then pass "on curve25519-sha256, reported"
+else fail "the classical exchange" "$LAST_REPORT"; fi
+
+fresh_host KexAlgorithms=diffie-hellman-group14-sha256
+KEX=Classical bootstrap "a finite-field-only host is refused even with Classical" 69 run-kh script-a place-admin
+fresh_host Ciphers=aes128-ctr
+bootstrap "a host with only a 128-bit cipher is refused" 69 run-kh script-a place-admin
+KEX=Classical bootstrap "even with Classical" 69 run-kh script-a place-admin
 
 echo "--- logs"
 if cat "$WORK"/log-* | grep -qE 'PRIVATE KEY|faubourg-installed|version b'; then

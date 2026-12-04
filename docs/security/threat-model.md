@@ -4,13 +4,24 @@ SPDX-License-Identifier: Apache-2.0
 -->
 # Threat Model
 
-> **Status:** Living document. Last full pass **2026-12-01**, against the architecture
-> defined by **ADR-0001 … ADR-0019** (all Accepted;
+> **Status:** Living document. Last full pass **2026-12-03**, against the architecture
+> defined by **ADR-0001 … ADR-0020** (all Accepted;
 > ADR-0002, ADR-0005, ADR-0007, ADR-0008, ADR-0009, ADR-0010 and ADR-0011 amended, ADR-0009
 > decision 1 superseded by ADR-0014, ADR-0003 amended after banlieue ADR-0124, ADR-0011 amended
 > by ADR-0016 and after banlieue ADR-0126, ADR-0004 and ADR-0015 amended by ADR-0017,
 > ADR-0002, ADR-0003, ADR-0005, ADR-0007, ADR-0011 and ADR-0017 amended by ADR-0018,
-> ADR-0006 and ADR-0010 amended by ADR-0019).
+> ADR-0006 and ADR-0010 amended by ADR-0019, ADR-0006, ADR-0010 and ADR-0012 amended by
+> ADR-0020).
+> Twenty-third pass, for ADR-0020 decisions 1 to 5 and 8: the bootstrap offers a host only the
+> hybrid ML-KEM key exchange (`mlkem768x25519-sha256`) and 256-bit ciphers, written out instead
+> of inherited from russh; a host that shares none of it is refused before anything is
+> authenticated (exit 69, `KeyExchangeRefused`), failing the Job at once; a per-Host
+> `keyExchange: Classical` adds Curve25519 and is flagged by a `WeakKeyExchange` condition; a
+> run logs and reports what it negotiated. **Decisions 6 and 7 (TLS to the Kubernetes API on
+> `X25519MLKEM768`) are decided and not built**: that exchange is still classical, recorded as
+> R-22, not as a control. One actor widened, the TB-3 edge and its text, one TB-1 row, three
+> TB-3 rows added and two rewritten, one TB-7 row, a hardening line, three assumptions, R-9
+> widened, R-20 to R-23 added. No new component, asset, identity, grant or boundary.
 > Twenty-second pass, for ADR-0019: the bootstrap revokes the placement key only after the
 > install script ran successfully, so a failed run keeps it and a fixed script can be placed
 > without a person on the host; a host that refuses the placement credential is its own outcome
@@ -153,7 +164,7 @@ To a libvirt host it is banlieue's in-cluster provider, inbound to libvirtd over
 | banlieue's libvirt provider (in the cluster) | Trusted by banlieue with A-16. Dials each libvirt host's libvirtd (TB-8). |
 | VM consumer | Untrusted toward faubourg. Never reads or writes faubourg objects. |
 | Cluster workloads | Untrusted. Must not read the credentials namespace or the script source. |
-| Network attacker between cluster and hosts | Untrusted. |
+| Network attacker between cluster and hosts | Untrusted. Includes one who records a session today to decrypt it once a quantum computer can break its key exchange (ADR-0020). |
 | A compromised host | Untrusted toward the cluster and toward other hosts. |
 | The internal artifact repository | Trusted for availability, not integrity: the digest decides. |
 
@@ -171,7 +182,7 @@ flowchart LR
     ctl -->|TB-1: Hosts, zones, classes, its Jobs, Providers, status, VMs read, moves, Secrets referenced| kube
     job -->|TB-2 mounts| kube
     job -->|TB-6 TokenRequest, bounded by policy| kube
-    job -->|TB-3 SSH: host key checked before auth, constant commands| host
+    job -->|TB-3 SSH: hybrid ML-KEM exchange, host key checked before auth, constant commands| host
     subgraph host [Cloud Hypervisor host]
         sshd[sshd] --> script["/opt/faubourg/install.sh (root)"]
         script -->|TB-4 HTTPS| repo[(internal repository)]
@@ -194,7 +205,8 @@ flowchart LR
   it creates, in every namespace. Since the ADR-0018 amendment, `reference` (never a read) on
   Secrets in banlieue's namespace, which only banlieue's credentialsRef policy consults.
 - **TB-2** Job pod → its mounted Secret(s) and script source.
-- **TB-3** Job → host sshd (placement and run).
+- **TB-3** Job → host sshd (placement and run), on the hybrid ML-KEM key exchange unless the
+  Host opts out (ADR-0020).
 - **TB-4** install script → artifact repository (curl).
 - **TB-5** banlieue provider → Kubernetes API (banlieue's boundary; see its threat model).
 - **TB-6** bootstrap pod → Kubernetes API: TokenRequest for the host's provider (ADR-0011).
@@ -213,6 +225,7 @@ flowchart LR
 | Controller reads SSH Secrets and leaks them | I | The controller's RBAC reads no Secret anywhere: its one verb on Secrets is `reference` in banlieue's namespace, which reads nothing (see the row on the `reference` grant below); none in the credentials namespace or elsewhere, and none on ConfigMaps but `get`, `list` and `watch` on A-8 by name, and no Pod create or subresource (`deploy/rbac/controller.yaml`; `vap-test` checks each with `auth can-i`, including that it cannot read the script, another ConfigMap in `faubourg-system`, or list them, and cannot get, list or watch a Secret in banlieue's namespace, nor `reference` one in the credentials namespace or `kube-system`). |
 | A script edited in place reaches hosts, unreviewed | T, E | It runs nowhere until the platform administrator pins its sha256 in A-8 (ADR-0013). The admission policy admits a Job only if its script volume's source, its one key and its `FAUBOURG_SCRIPT_SHA256` match a pinned entry, and every entry must be pinned (`deploy/admission/bootstrap-policy.yaml`; `vap-test`: another digest, no digest, another key, two keys, the whole source, a policy with an unpinned entry). The image hashes the mounted script before any connection and exits 66 on a mismatch (TB-2). |
 | A compromised controller has the pinned digest checked and another one used | T, E | The policy accepts exactly one `FAUBOURG_SCRIPT_SHA256`: with two, the container would see the last (`vap-test`: "a second digest after the pinned one"). |
+| A recorded session between a controller, or a bootstrap pod (TB-6), and the API server is decrypted later by a quantum computer | I | Not prevented today: kube's rustls runs on `ring`, which has no post-quantum group, so the exchange is classical (`crates/faubourg-controller/Cargo.toml`, `crates/faubourg-bootstrap/Cargo.toml`). What crosses it is bounded: the controller reads no Secret (first row), and the tokens that cross it live 600 seconds (A-11) or a day (A-10). ADR-0020 decision 6 requires `X25519MLKEM768`; it is not built (roadmap 05 phase C). Accepted until then, R-22. |
 | A re-pin runs new root code on the whole fleet at once, or keeps going after it breaks a host | T, D | A Host that has bootstrapped before waits for a slot: at most `--max-rebootstraps` (default 1) re-bootstrap Jobs at once, and none starts while another Host's re-bootstrap has failed. The controller reconciles one Host at a time so the count is exact (`plan.rs`, `rollout`, `a_rebootstrap_waits_for_a_slot_and_keeps_its_phase`, `a_failed_rebootstrap_halts_the_rollout`; `controller.rs`, `concurrency(1)`, and every re-bootstrap Job event wakes every Host, so a held one sees a slot free or the halt at once (`only_a_rebootstrap_job_wakes_every_host`); `controller-test`: "one re-bootstrap starts", "a failed re-bootstrap halts the rollout"). |
 | A forged re-bootstrap Job halts the rollout | D | Creating a Job in the credentials namespace already takes a trusted role, and a halt fails closed: nothing runs until the Job is deleted. |
 | A Host's status is edited so its re-bootstrap skips the rollout | T | Of faubourg's identities only the controller writes `hosts/status` (`deploy/rbac/controller.yaml`); anyone else who can is a cluster administrator. A forged `bootstrappedInputs` changes when a Host runs, never what: the script is still the pinned one. |
@@ -294,7 +307,10 @@ flowchart LR
 
 | Threat | STRIDE | Control |
 | --- | --- | --- |
-| Man in the middle | S, I | The host key is judged in russh's `check_server_key`, before any authentication is sent (`crates/faubourg-bootstrap/src/ssh.rs`). `Strict` is the default (`host.rs`, `defaults_are_the_safe_ones`) and accepts nothing without `knownHosts`; a Secret with `knownHosts` is always strict (`hostkey.rs`, `known_hosts_overrides_trust_on_first_use`); `@revoked`, hashed and wildcard lines never admit a key (`hostkey.rs` tests). Every connection of a run must see the first one's key (`first_use_accepts_the_first_key_then_only_it`). RSA host keys and host certificates are refused. All of it is exercised against OpenSSH in `bootstrap-test`. |
+| Man in the middle | S, I | The host key is judged in russh's `check_server_key`, before any authentication is sent (`crates/faubourg-bootstrap/src/ssh.rs`). `Strict` is the default (`host.rs`, `defaults_are_the_safe_ones`) and accepts nothing without `knownHosts`; a Secret with `knownHosts` is always strict (`hostkey.rs`, `known_hosts_overrides_trust_on_first_use`); `@revoked`, hashed and wildcard lines never admit a key (`hostkey.rs` tests). Every connection of a run must see the first one's key (`first_use_accepts_the_first_key_then_only_it`). RSA host keys and host certificates are refused. All of it is exercised against OpenSSH in `bootstrap-test`. The host key's signature, like the client's, is Ed25519 or ECDSA: classical, with no post-quantum type in OpenSSH to move to (R-21). |
+| A recorded bootstrap session is decrypted later by a quantum computer: a password credential, the host's provider token and kubeconfig, the script | I | The client offers one key exchange, `mlkem768x25519-sha256` (ML-KEM-768 with X25519), and only 256-bit ciphers, written out in `preferred` instead of taken from russh's defaults (`crates/faubourg-bootstrap/src/ssh.rs`, `only_the_hybrid_exchange_is_offered_by_default`, `ciphers_are_256_bit_and_macs_sha2_in_both_modes`). A host that shares none of it is refused before its key is judged or a credential sent: exit 69, `KeyExchangeRefused` (`ssh.rs`, `no_common_exchange_cipher_or_mac_is_a_refused_exchange`; `steps.rs`, `a_refused_key_exchange_is_its_own_outcome`; `phase.rs`, `a_refused_key_exchange_has_its_own_reason_and_says_how_to_fix_it`). `bootstrap-test` runs it against OpenSSH limited to Curve25519, to a finite-field group and to AES-128: each refused, nothing authenticated, nothing placed. |
+| The exchange is steered down to a classical one | T, I | By default there is nothing classical to steer to. With `keyExchange: Classical` the hybrid exchange is still offered first and a host that has it gets it (`classical_adds_curve25519_after_the_hybrid_exchange`; `bootstrap-test`: "the opt-out is a fallback"); the algorithm lists are covered by the exchange hash the host key signs, so only the host, or whoever answers a first-use connection (R-8), chooses Curve25519. Every connection logs the exchange and cipher it negotiated, and the termination message carries the exchange (`ssh.rs`, `kex_done`; `bootstrap-test`). |
+| The classical opt-out is set for an old host and then forgotten | I | It is per Host, never a controller default, and absent from the Job unless the Host says it (`job.rs`, `the_job_asks_for_a_classical_exchange_only_when_the_host_does`); the image treats an absent or unknown value as the strict one or refuses it (`config.rs`, `the_key_exchange_is_post_quantum_unless_the_job_says_classical`, `malformed_environment_is_refused`). While it is set the Host carries `WeakKeyExchange` (`plan.rs`, `a_host_that_allows_a_classical_exchange_says_so`). It adds Curve25519 only: no finite-field group, no weaker cipher. Accepted, R-20. |
 | TOFU pins an attacker's key, or a pod pins junk into a Host | S, T | TOFU must be explicit; the first connection is open to interception (accepted, R-8). The controller pins a fingerprint only from the Host's own succeeded Job, read from that Job's own pod, only when well-formed and none is pinned yet; a pinned key is never replaced (`plan.rs`, `a_first_use_key_is_pinned_from_a_succeeded_job`, `a_pinned_key_is_never_replaced`, `no_key_is_pinned_from_a_failed_job_a_strict_host_or_another_jobs_pod`, `a_malformed_report_pins_nothing`). |
 | A Host field or the script becomes a shell command on the host | E | Every command is a constant (`crates/faubourg-bootstrap/src/remote.rs`); the script, the sudo rule, a key to revoke and the provider credential bundle travel on stdin. The default install script validates the bundle's names and token characters before using them (`examples/host/install.sh`). The programs set their own `PATH` and contain no single quote (`programs_survive_single_quoting`). |
 | A half-written script or sudo rule is left in place | T | Both are written to a temporary file in the same directory and moved into place; the rule only after `visudo -cf` accepts it; the result is checked again with the scoped account before anything runs (`steps.rs`, `placement_writes_script_and_rule_checks_again_then_runs`, `still_not_in_place_after_placement_is_drift`). |
@@ -302,7 +318,7 @@ flowchart LR
 | The script is in place but writable by someone other than root | E | "In place" requires `root:root 0755` on `/opt/faubourg` and the script, not only the hash (`remote.rs`, `in_place_needs_owner_mode_and_hash`; `bootstrap-test`: "a script made writable is drift, not run"). |
 | An SSH front end other than the host's sshd answers the Host's address (a mesh VPN's SSH, a bastion) | S | It presents a different host key, which `Strict` refuses before authenticating (`hostkey.rs`; `bootstrap-test`: "knownHosts pinning another key is refused"). Seen live: a host's mesh-VPN address was answered by the VPN's own SSH, so the Host names the host's own sshd on another address, pinned in `knownHosts`. Under `TrustOnFirstUse` the front end's key would be pinned instead (R-8). |
 | Re-running the install on a host reverts its local banlieue settings (its VMM build, its guest budget) | T, D | Not prevented: one script serves every host (ADR-0005), so a host's own settings exist only in the script's `HOST_FLAGS` and `RELEASE_FLAGS`. banlieue's installer rewrites only what differs, keeps the host config but `[vmm]`, and shows every write with `--dry-run`; `docs/guides/preparing-a-host.md` says to run it before switching an existing host to `Script`. Accepted, R-13. |
-| A retry loop hammers a host with a refused key, or re-runs after drift | D | `podFailurePolicy` fails the Job at once on exit 64 (`ScriptDrift`), 65 (host key refused), 66, 67 and 68 (placement credential refused, ADR-0019); other failures retry twice; one hour deadline (`job.rs`, `drift_and_a_refused_host_key_fail_the_job_without_retries`). |
+| A retry loop hammers a host with a refused key, or re-runs after drift | D | `podFailurePolicy` fails the Job at once on exit 64 (`ScriptDrift`), 65 (host key refused), 66, 67, 68 (placement credential refused, ADR-0019) and 69 (no acceptable key exchange, ADR-0020); other failures retry twice; one hour deadline (`job.rs`, `drift_and_a_refused_host_key_fail_the_job_without_retries`). |
 | Scoped account rewrites the script it may run as root | E | ADR-0005 decision 3: `/opt/faubourg` and the script are root-owned; sudoers allows only that path with no arguments (`examples/host/sudoers-faubourg`; the image writes the same rule, `remote.rs`, `the_sudo_rule_allows_the_script_and_no_arguments`; `bootstrap-test` checks owner, mode and content). |
 | Script run with attacker arguments | E | Sudo rule forbids arguments (`""`); the script refuses any (`examples/host/install.sh`, `examples/host/install-libvirt.sh`). |
 | A libvirt host is sent a credential, or its script acts on input it should not get | I, T | Its Job carries no provider inputs, so the bootstrap writes nothing to the script's stdin (TB-1, row on a libvirt bootstrap); the example script refuses any stdin and any argument, and takes the one client DN it admits from its own root-owned settings (`examples/host/install-libvirt.sh`). |
@@ -339,6 +355,7 @@ flowchart LR
 | The controller runs one bootstrap digest and the policy admits another | T, D | Both come from one render, which fails unless the bootstrap image appears exactly twice (`render-manifests.sh`; `render-manifests-test`; `e2e-test` checks the running Deployment against the policy parameter). A mismatch fails closed anyway: the API server refuses every Job. |
 | A tampered install file | T | Signed with `cosign sign-blob` by the release workflow and attached with its bundle (`build.yaml`, `release-manifests`); `docs/guides/installing.md` verifies it against the release tag's identity. |
 | A release ships a known-vulnerable image | T | Trivy scans every pushed digest; a release fails on a CRITICAL or HIGH finding (`build.yaml`, `images`). |
+| A quantum computer forges a signature on an image or the install file | S, T | Not prevented: Cosign's keyless signatures, Fulcio's certificates and GitHub's attestations are ECDSA, with no post-quantum option to choose. What an operator applied stays bound by SHA-256 digest, at the registry and at admission (first row). Accepted, R-23. |
 | A compromised release workflow or `main` publishes a signed malicious image | T, E | Not prevented here: commit signatures and DCO are verified, every action is SHA-pinned and the token is read-only except in the two jobs that need more. The operator still chooses which release digest to apply. Accepted, R-12. |
 
 ### TB-8: banlieue's libvirt provider → a libvirt host's libvirtd
@@ -379,6 +396,10 @@ flowchart LR
 - The bootstrap image is one static binary with no shell, runs as UID 65532, verifies the
   host key before authenticating, and sends only constant commands (`crates/faubourg-bootstrap`,
   `images/bootstrap/Containerfile`), tested against OpenSSH (`make bootstrap-test`).
+- The bootstrap offers a host only the hybrid ML-KEM key exchange and 256-bit ciphers, from a
+  list in its own source, and refuses a host that has neither instead of downgrading; a
+  classical exchange needs an explicit, flagged, per-Host opt-out (ADR-0020;
+  `crates/faubourg-bootstrap/src/ssh.rs`, `make bootstrap-test`).
 - The controller reads no Secret and no ConfigMap but A-8 (`deploy/rbac/controller.yaml`); its
   one Secret verb is `reference` in banlieue's namespace (banlieue ADR-0157). It runs with that
   RBAC and banlieue's credentialsRef policy in `make controller-test`, which fails on any RBAC
@@ -413,7 +434,7 @@ flowchart LR
 | R-5 | A compromised controller can run the pinned image with any credential Secret against any address. A key with `knownHosts` only works against the hosts it pins. A password, or a key without `knownHosts` (TOFU), can be pointed at a server the attacker runs: the password is disclosed; a key's signature is bound to that session (ADR-0008 consequences). | SSH certificates replace static keys and passwords (R-2). |
 | R-7 | Whoever can label Providers in banlieue's namespace can attach a second one to a host, which makes it `ProviderAmbiguous` (fails closed), or label an adopted host's Provider before faubourg does. They can already create a Provider banlieue places on, so this grants nothing new. Since ADR-0017 they can also set `banlieue.io/zone` on a Provider faubourg does not manage, putting it in a zone's moves; on one faubourg manages, its next forced apply overwrites the key with the Host's zone, but where faubourg states none (a missing or refused zone) a key set by another field manager stays. Narrowed by ADR-0011: faubourg now owns the label on the Provider it creates. | banlieue publishes which Provider a host is, rather than a label. |
 | R-8 | `TrustOnFirstUse` accepts whatever key answers the first connection. Mitigated: explicit opt-in, pinned after the first success, `knownHosts` overrides it. | SSH host certificates are supported (ADR-0006 open question). |
-| R-9 | The SSH implementation is russh, with far less review than OpenSSH (ADR-0010 consequences). Mitigated: exact pin, its own Dependabot group, cargo-audit, the host-key decision in faubourg's own tested code, and an image with nothing else to attack. | A russh advisory, or a published audit. |
+| R-9 | The SSH implementation is russh, with far less review than OpenSSH (ADR-0010 consequences). Since ADR-0020 that includes its hybrid exchange, on the RustCrypto `ml-kem` crate; a flaw in the ML-KEM half leaves the exchange as strong as its X25519 half. Mitigated: exact pin, its own Dependabot group, cargo-audit, the host-key decision in faubourg's own tested code, and an image with nothing else to attack. | A russh advisory, or a published audit. |
 | R-10 | Closed 2026-11-09: faubourg reads the provider's ServiceAccount name from `status.workload.serviceAccountName`, which banlieue's operator publishes (banlieue ADR-0126, v0.5.5), and waits while it is absent or malformed (`provider.rs`, `provider_service_account`, `the_identity_is_ready_once_banlieue_reports_external_and_names_it`); its copy of banlieue's naming is deleted. The token policy still bounds the name by prefix, so a wrong published name is refused. | (closed) |
 | R-11 | `apiAudiences` must name the API server's own audiences; wrong, and every provider token is refused (fails closed). Seen live on k0s, whose audience differs from kubeadm's; the installing guide shows how to read it. | A distribution where the audience cannot be known in advance. |
 | R-12 | Whoever controls this repository's release workflow or `main` branch can publish a signed image (ADR-0012 consequences). Mitigated: signed commits, DCO, pinned actions, least-privilege jobs, release-only identity in verification, digest pinning at admission. | A second signer (a maintainer's key, or a reproducible build checked by another party). |
@@ -424,6 +445,10 @@ flowchart LR
 | R-17 | Closed 2026-11-30: on a live cluster running banlieue v0.6.1, faubourg adopted a libvirt host (labels only, its connection untouched) and bootstrapped another from nothing: it created the Provider with the zone's `faubourg-` credential and CA, admitted on the controller's `reference` grant, ran `install-libvirt.sh`, and the Host turned `Ready` on the provider's `ProviderReachable`. libvirtd admitted only the zone's client DN, once the DN was given in libvirt's order. A banlieue older than v0.6.0 still refuses the write and fails closed (`ProviderApplyRefused`). A host's server certificate and key stay the operator's (A-17). | (closed) |
 | R-18 | `DuplicateAddress` compares the literal address: one machine named once by a DNS name and once by an IP is two Hosts, two Providers and capacity counted twice (ADR-0018 decision 10, by design: no reconcile depends on DNS). | banlieue publishes a host identity (a machine ID) on its failure domains. |
 | R-19 | A host whose placement key was revoked needs a person to authorize it again for every re-pin of its script, including one that carries a security fix; until then the rollout halts there (`PlacementRefused`). Operators who want unattended rollouts can leave `revokeAfterBootstrap` off, which keeps A-1 authorized on the host. | Short-lived placement certificates from an SSH CA (ADR-0019 option (c), its own ADR) remove the standing key and the manual step. |
+| R-20 | A Host with `keyExchange: Classical` may bootstrap over Curve25519, so a recorded session (a password credential, a day's provider token, the script) can be decrypted once a quantum computer exists (ADR-0020 decision 4). Explicit, per Host, flagged by `WeakKeyExchange`, and still hybrid whenever the host can. | Every supported host distribution ships OpenSSH 9.9 or later: remove the field. |
+| R-21 | SSH authentication is classical on both sides: Ed25519 or ECDSA host keys, user keys and certificates. An attacker with a quantum computer at the time of a connection could impersonate a host or a credential's holder; a recording does not help them. OpenSSH has no post-quantum signature key type. | An OpenSSH release ships one and russh implements it. |
+| R-22 | TLS from the controller and the bootstrap pod to the Kubernetes API uses a classical key exchange. ADR-0020 decision 6 requires `X25519MLKEM768` and is not built; until it is, a recorded session can be decrypted later. It carries no Secret the controller reads (it reads none) and tokens of 600 seconds or a day. | Roadmap 05 phase C lands; it closes this risk. |
+| R-23 | Every signature faubourg relies on outside SSH is classical: the X.509 chains of the API server and of the provider CA (ADR-0016), ServiceAccount tokens, a libvirt zone's certificates (A-16, A-17), and Cosign's keyless signatures with GitHub's attestations (ADR-0012). None has a post-quantum form faubourg can adopt. Content faubourg pins is pinned by SHA-256, which a quantum computer does not break. | Kubernetes issues ML-DSA certificates and tokens; Sigstore's public instance offers a post-quantum or hybrid signature. Rechecked at every release (roadmap 05, phase D). |
 | R-6 | Whoever administers the admission policy, its binding or A-8 (cluster-admin) can switch the protection off. | Never: that role is the root of trust for the cluster. |
 
 ## 9. Assumptions and out of scope
@@ -437,7 +462,15 @@ flowchart LR
 - ProviderClasses are written by banlieue's administrator; faubourg trusts their `backend` and
   `deployment` to describe the provider banlieue runs.
 - The network path from cluster nodes to each libvirt host's 16514 (TB-8) is the operator's.
-- The hosts' OS, sshd configuration and patching are the operator's.
+- The hosts' OS, sshd configuration and patching are the operator's. A host's sshd must offer
+  `mlkem768x25519-sha256` (OpenSSH 9.9 or later) and a 256-bit cipher, or its Host must opt out
+  of the first (ADR-0020).
+- Whether TB-4 (the script's `curl`), TB-5 (banlieue's provider to the API server) and TB-8
+  (banlieue to libvirtd) negotiate a post-quantum exchange depends on the host's and
+  banlieue's TLS libraries. faubourg does not set it and has not verified it (roadmap 05
+  phase E).
+- SHA-256 for every pin and digest, and 256-bit symmetric ciphers, are taken to hold against a
+  quantum computer.
 - The network path from cluster nodes to host SSH (ADR-0005 open question). The Host's
   address must reach the host's own sshd; another SSH front end on that address is refused by
   a pinned key (TB-3).
@@ -480,3 +513,4 @@ flowchart LR
 | 2026-11-27 | 0001 … 0018 | Twentieth pass: the ADR-0018 amendment closed on banlieue v0.6.1 (ADR-0157 shipped; `banlieue-api` `=0.6.1`, the vendored credentialsRef policy refreshed). The controller gains `reference` on Secrets in banlieue's namespace, and still reads none; `faubourg-provider-connection` is that grant's bound. A label apply no longer needs any grant. A-9, the TB-1 edge and its text, three TB-1 rows (one new: the grant used for anything else), a hardening line, one assumption, R-17 narrowed to the live test. No new component, asset, actor or boundary. |
 | 2026-11-30 | 0001 … 0018 | Twenty-first pass: the live libvirt test (roadmap 04) on banlieue v0.6.1. One libvirt host adopted, one bootstrapped from nothing; **R-17 closed**. Two faults in `examples/host/install-libvirt.sh`, both failing closed, fixed: no package-list refresh on a fresh image (`make host-scripts-test`, new in CI), and the client DN documented in openssl's order instead of libvirt's. The component row for the example script updated. No new component, asset, actor, grant or boundary; diagram unchanged. |
 | 2026-12-01 | 0001 … 0019 | Twenty-second pass: ADR-0019 (Accepted; ADR-0006 decision 4 and ADR-0010 decision 6 amended). The placement key is revoked after a successful run, not after placement; a refused placement credential is exit 68, `PlacementRefused`, failing the Job at once and halting a rollout. A-1 widened (the key across a failed run), two TB-3 rows rewritten (the standing key, the fail-fast codes), one TB-3 row added (a revoked host takes no new script), R-19 added. No new component, identity, grant or boundary; diagram unchanged. |
+| 2026-12-03 | 0001 … 0020 | Twenty-third pass: ADR-0020 (Accepted; ADR-0006, ADR-0010 and ADR-0012 amended), decisions 1 to 5 and 8 as built in roadmap 05 phases A and B. The bootstrap's SSH offer is written out: `mlkem768x25519-sha256` only, 256-bit ciphers; a host that shares none is exit 69, `KeyExchangeRefused`, failing the Job at once; `spec.ssh.keyExchange: Classical` adds Curve25519 and sets `WeakKeyExchange`; the negotiated exchange is logged and reported. The network attacker widened to one who records now and decrypts later; the TB-3 edge and text; one TB-1 row (TLS to the API server is still classical: decisions 6 and 7 are not built, R-22); three TB-3 rows added, two rewritten; one TB-7 row; a hardening line; three assumptions; R-9 widened; R-20 to R-23 added. No new component, asset, identity, grant or boundary. |

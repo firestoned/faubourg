@@ -74,6 +74,33 @@ checked before anything is authenticated, and every connection of one run, place
 alike, must see the same key. A refused key fails the Job at once, with reason
 `HostKeyRefused`. RSA host keys and host certificates are refused.
 
+## Key exchange
+
+The bootstrap accepts one key exchange from a host: `mlkem768x25519-sha256`, the hybrid of
+ML-KEM-768 and X25519, so that a session recorded today cannot be decrypted later by a quantum
+computer ([ADR-0020](../adr/0020-post-quantum-key-exchange.md)). It also needs a 256-bit
+cipher: `chacha20-poly1305@openssh.com`, `aes256-gcm@openssh.com` or `aes256-ctr`. OpenSSH 9.9
+and later offer all of it by default. Check a host with:
+
+```sh
+ssh -Q kex | grep mlkem768x25519-sha256
+```
+
+A host that cannot do it fails the Job at once, before its key is judged or anything is
+authenticated, and the Host is `Failed` with reason `KeyExchangeRefused`. The Job's log lists
+what the host offered.
+
+For a host whose OpenSSH is older and cannot be upgraded yet, set `ssh.keyExchange: Classical`
+on its Host. The bootstrap then also accepts `curve25519-sha256`, still preferring the hybrid
+exchange when the host has it, and the Host carries a `WeakKeyExchange` condition for as long
+as the field is set. Nothing else is relaxed: finite-field exchanges and 128-bit ciphers are
+refused either way. Remove the field once the host is upgraded; changing it re-bootstraps the
+host.
+
+Each run logs the exchange and cipher it negotiated, and the bootstrap pod's termination
+message carries `keyExchange` beside `hostKey`. The keys themselves (the host's and the
+credential's) are still Ed25519 or ECDSA: OpenSSH has no post-quantum signature type yet.
+
 ## Revoking the placement key
 
 `ssh.revokeAfterBootstrap: true` makes the Job remove the placement key from the host once the

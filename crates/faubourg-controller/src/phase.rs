@@ -48,6 +48,10 @@ pub const REASON_PROVIDER_CA_UNPINNED: &str = "ProviderCAUnpinned";
 /// The host refused the placement credential, typically revoked by an earlier bootstrap
 /// (ADR-0019 decision 2).
 pub const REASON_PLACEMENT_REFUSED: &str = "PlacementRefused";
+/// Reason: the host and the bootstrap share no key exchange, cipher or MAC: typically an
+/// OpenSSH before 9.9, without the hybrid ML-KEM exchange (ADR-0020 decision 3). Nothing was
+/// authenticated.
+pub const REASON_KEY_EXCHANGE_REFUSED: &str = "KeyExchangeRefused";
 /// Reason: the Host's `AvailabilityZone` does not exist.
 pub const REASON_ZONE_NOT_FOUND: &str = "ZoneNotFound";
 /// Reason: the Host's `AvailabilityZone` is refused by its own validation (ADR-0004).
@@ -90,6 +94,8 @@ pub enum JobFailure {
     ProviderCaUnpinned,
     /// The host refused the placement credential (ADR-0019 decision 2).
     PlacementRefused,
+    /// The host offers no key exchange, cipher or MAC the bootstrap accepts (ADR-0020).
+    KeyExchangeRefused,
     /// Anything else: an unreachable host, a refused login, a non-zero script exit.
     Other,
 }
@@ -167,6 +173,13 @@ pub fn decide(o: &Observed<'_>) -> Decision {
                 REASON_PLACEMENT_REFUSED,
                 "the host refused the placement credential, revoked by an earlier bootstrap; \
                  authorize the placement key on the host again, then delete the failed Job",
+            ),
+            JobState::Failed(JobFailure::KeyExchangeRefused) => decision(
+                HostPhase::Failed,
+                REASON_KEY_EXCHANGE_REFUSED,
+                "the host's sshd offers no key exchange or cipher faubourg accepts; nothing was \
+                 authenticated. Upgrade it to OpenSSH 9.9 or later (mlkem768x25519-sha256), or \
+                 set spec.ssh.keyExchange to Classical",
             ),
             JobState::Failed(JobFailure::HostKeyRefused) => decision(
                 HostPhase::Failed,
@@ -310,7 +323,7 @@ mod tests {
         Some(HostPhase::Degraded),
         Some(HostPhase::Failed),
     ];
-    const ALL_JOBS: [JobState; 9] = [
+    const ALL_JOBS: [JobState; 10] = [
         JobState::Absent,
         JobState::Running,
         JobState::Succeeded,
@@ -319,6 +332,7 @@ mod tests {
         JobState::Failed(JobFailure::ScriptUnpinned),
         JobState::Failed(JobFailure::ProviderCaUnpinned),
         JobState::Failed(JobFailure::PlacementRefused),
+        JobState::Failed(JobFailure::KeyExchangeRefused),
         JobState::Failed(JobFailure::Other),
     ];
     const ALL_HEALTH: [ProviderHealth; 6] = [
@@ -526,6 +540,20 @@ mod tests {
         );
         assert_eq!(d.phase, HostPhase::Failed);
         assert_eq!(d.reason, REASON_HOST_KEY_REFUSED);
+    }
+
+    #[test]
+    fn a_refused_key_exchange_has_its_own_reason_and_says_how_to_fix_it() {
+        let d = run(
+            &script(),
+            Some(HostPhase::Bootstrapping),
+            JobState::Failed(JobFailure::KeyExchangeRefused),
+            ProviderHealth::Missing,
+        );
+        assert_eq!(d.phase, HostPhase::Failed);
+        assert_eq!(d.reason, REASON_KEY_EXCHANGE_REFUSED);
+        assert!(d.message.contains("OpenSSH 9.9"), "{}", d.message);
+        assert!(d.message.contains("keyExchange"), "{}", d.message);
     }
 
     #[test]

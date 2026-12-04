@@ -46,6 +46,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 }),
                 host_key_policy: HostKeyPolicy::Strict,
                 revoke_after_bootstrap: true,
+                ..SshSpec::default()
             }),
             bootstrap: BootstrapSpec::default(),
             cordoned: false,

@@ -16,8 +16,8 @@ use std::collections::BTreeMap;
 use std::fmt::Write as _;
 
 use faubourg_api::host::{
-    BootstrapMethod, Host, HostKeyPolicy, HostSpec, HostStatus, ScriptRef, ScriptSourceKind,
-    SshSpec,
+    BootstrapMethod, Host, HostKeyPolicy, HostSpec, HostStatus, KeyExchange, ScriptRef,
+    ScriptSourceKind, SshSpec,
 };
 use faubourg_api::policy::{PinnedScript, Policy, pinned_digest};
 use faubourg_api::validation::Invalid;
@@ -41,14 +41,15 @@ use crate::phase::{JobFailure, JobState};
 // The contract with the bootstrap image lives in faubourg-api, so the builder and the image
 // cannot disagree on it (ADR-0010).
 pub use faubourg_api::bootstrap::{
-    CONTAINER, ENV_ACCEPTED_HOST_KEY, ENV_ADDRESS, ENV_HOST, ENV_HOST_KEY_POLICY, ENV_PORT,
-    ENV_PROVIDER, ENV_PROVIDER_API_SERVER, ENV_PROVIDER_CA_SHA256, ENV_PROVIDER_NAMESPACE,
-    ENV_PROVIDER_SERVICE_ACCOUNT, ENV_REVOKE_PLACEMENT, ENV_SCRIPT_SHA256, EXIT_HOST_KEY_REFUSED,
-    EXIT_PLACEMENT_REFUSED, EXIT_PROVIDER_CA_UNPINNED, EXIT_SCRIPT_DRIFT, EXIT_SCRIPT_UNPINNED,
-    KUBE_API_CA_FILE, KUBE_API_TOKEN_FILE, KUBE_API_TOKEN_SECONDS, KUBE_ROOT_CA_CONFIGMAP,
-    MOUNT_CREDENTIALS, MOUNT_KUBE_API, MOUNT_PLACEMENT, MOUNT_PROVIDER_CA, MOUNT_SCRIPT,
-    PROVIDER_CA_FILE, SCRIPT_FILE, VOLUME_CREDENTIALS, VOLUME_KUBE_API, VOLUME_PLACEMENT,
-    VOLUME_PROVIDER_CA, VOLUME_SCRIPT,
+    CONTAINER, ENV_ACCEPTED_HOST_KEY, ENV_ADDRESS, ENV_HOST, ENV_HOST_KEY_POLICY, ENV_KEY_EXCHANGE,
+    ENV_PORT, ENV_PROVIDER, ENV_PROVIDER_API_SERVER, ENV_PROVIDER_CA_SHA256,
+    ENV_PROVIDER_NAMESPACE, ENV_PROVIDER_SERVICE_ACCOUNT, ENV_REVOKE_PLACEMENT, ENV_SCRIPT_SHA256,
+    EXIT_HOST_KEY_REFUSED, EXIT_KEY_EXCHANGE_REFUSED, EXIT_PLACEMENT_REFUSED,
+    EXIT_PROVIDER_CA_UNPINNED, EXIT_SCRIPT_DRIFT, EXIT_SCRIPT_UNPINNED, KUBE_API_CA_FILE,
+    KUBE_API_TOKEN_FILE, KUBE_API_TOKEN_SECONDS, KUBE_ROOT_CA_CONFIGMAP, MOUNT_CREDENTIALS,
+    MOUNT_KUBE_API, MOUNT_PLACEMENT, MOUNT_PROVIDER_CA, MOUNT_SCRIPT, PROVIDER_CA_FILE,
+    SCRIPT_FILE, VOLUME_CREDENTIALS, VOLUME_KUBE_API, VOLUME_PLACEMENT, VOLUME_PROVIDER_CA,
+    VOLUME_SCRIPT,
 };
 use faubourg_api::bootstrap::{Report, is_fingerprint};
 
@@ -505,6 +506,8 @@ fn failure(job: &Job, pods: &[Pod]) -> JobFailure {
         JobFailure::ProviderCaUnpinned
     } else if codes.contains(&EXIT_PLACEMENT_REFUSED) {
         JobFailure::PlacementRefused
+    } else if codes.contains(&EXIT_KEY_EXCHANGE_REFUSED) {
+        JobFailure::KeyExchangeRefused
     } else {
         JobFailure::Other
     }
@@ -539,6 +542,11 @@ fn environment(
     ];
     if let Some(fp) = status.and_then(|s| s.accepted_host_key.as_deref()) {
         env.push(literal(ENV_ACCEPTED_HOST_KEY, fp));
+    }
+    // Only the opt-out is said (ADR-0020 decision 4): a Job that says nothing gets the hybrid
+    // exchange alone, and a Host from before the ADR gets the Job it always got.
+    if ssh.key_exchange == KeyExchange::Classical {
+        env.push(literal(ENV_KEY_EXCHANGE, "Classical"));
     }
     env
 }
@@ -598,8 +606,8 @@ fn pod_spec(container: Container, volumes: Vec<Volume>, service_account: &str) -
     }
 }
 
-/// Retries for transient failures; drift, a refused host key and an unpinned script fail at
-/// once.
+/// Retries for transient failures; drift, a refused host key, an unpinned script or CA, a
+/// refused placement credential and a refused key exchange fail at once.
 fn job_spec(labels: BTreeMap<String, String>, pod: PodSpec) -> JobSpec {
     JobSpec {
         backoff_limit: Some(BACKOFF_LIMIT),
@@ -616,6 +624,7 @@ fn job_spec(labels: BTreeMap<String, String>, pod: PodSpec) -> JobSpec {
                         EXIT_SCRIPT_UNPINNED,
                         EXIT_PROVIDER_CA_UNPINNED,
                         EXIT_PLACEMENT_REFUSED,
+                        EXIT_KEY_EXCHANGE_REFUSED,
                     ],
                 }),
                 on_pod_conditions: None,
@@ -828,6 +837,7 @@ mod tests {
                     }),
                     host_key_policy: HostKeyPolicy::Strict,
                     revoke_after_bootstrap: true,
+                    key_exchange: KeyExchange::PostQuantum,
                 }),
                 bootstrap: BootstrapSpec::default(),
                 cordoned: false,
@@ -1107,7 +1117,8 @@ mod tests {
                 EXIT_HOST_KEY_REFUSED,
                 EXIT_SCRIPT_UNPINNED,
                 EXIT_PROVIDER_CA_UNPINNED,
-                EXIT_PLACEMENT_REFUSED
+                EXIT_PLACEMENT_REFUSED,
+                EXIT_KEY_EXCHANGE_REFUSED
             ]
         );
     }
@@ -1210,6 +1221,22 @@ mod tests {
                 "{n}: a missing Secret must not start the pod"
             );
         }
+    }
+
+    /// ADR-0020 decision 4: the Job says `Classical` only when the Host does, and the choice
+    /// is a bootstrap input.
+    #[test]
+    fn the_job_asks_for_a_classical_exchange_only_when_the_host_does() {
+        let j = build(&host());
+        assert!(!env(&j).contains_key(ENV_KEY_EXCHANGE), "absent is strict");
+        let mut h = host();
+        h.spec.ssh.as_mut().unwrap().key_exchange = KeyExchange::Classical;
+        let c = build(&h);
+        assert_eq!(
+            env(&c).get(ENV_KEY_EXCHANGE),
+            Some(&Some("Classical".into()))
+        );
+        assert_ne!(job_inputs(&c), job_inputs(&j), "it re-bootstraps the host");
     }
 
     #[test]
@@ -1698,6 +1725,7 @@ mod tests {
         for (code, want) in [
             (EXIT_SCRIPT_DRIFT, JobFailure::ScriptDrift),
             (EXIT_PLACEMENT_REFUSED, JobFailure::PlacementRefused),
+            (EXIT_KEY_EXCHANGE_REFUSED, JobFailure::KeyExchangeRefused),
             (EXIT_HOST_KEY_REFUSED, JobFailure::HostKeyRefused),
             (EXIT_SCRIPT_UNPINNED, JobFailure::ScriptUnpinned),
             (EXIT_PROVIDER_CA_UNPINNED, JobFailure::ProviderCaUnpinned),

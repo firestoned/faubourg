@@ -41,3 +41,9 @@ decision 4 revokes the placement key once the **run** succeeds, not once placeme
 failed run keeps it. A host that refuses the placement credential fails the Host with
 `PlacementRefused`. Short-lived placement certificates, the open question above, are ADR-0019's
 path to unattended rollouts and get their own ADR.
+
+*Amended 2026-12-03 by [ADR-0020](0020-post-quantum-key-exchange.md):* a Host's `ssh` settings
+gain `keyExchange`, `PostQuantum` by default: the bootstrap accepts only the hybrid ML-KEM
+exchange from the host, and `Classical` is an explicit opt-out flagged by a `WeakKeyExchange`
+condition. The keys of decision 2 stay Ed25519 or ECDSA: classical signatures, with no
+post-quantum type in OpenSSH yet, recorded as an accepted risk in the threat model.

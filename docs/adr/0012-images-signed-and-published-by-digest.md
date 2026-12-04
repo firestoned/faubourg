@@ -77,3 +77,8 @@ follows it, with two differences that come from the bootstrap image's weight.
   cluster needs it.
 - Base image updates come through Dependabot's docker ecosystem; a new base digest changes the
   image digest, which a release then pins.
+
+*Amended 2026-12-03 by [ADR-0020](0020-post-quantum-key-exchange.md):* the signatures of
+decisions 3 and 6 are ECDSA, and Sigstore's public instance offers nothing post-quantum to
+choose. They stay, as an accepted risk in the threat model, rechecked at every release
+(ADR-0020 decision 8). The digests that pin what is deployed are SHA-256 and unaffected.

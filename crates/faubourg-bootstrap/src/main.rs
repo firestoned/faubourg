@@ -4,8 +4,10 @@
 //! `faubourg-bootstrap`: the program in the bootstrap image (ADR-0010).
 //!
 //! Exit codes: 0 success, 64 `ScriptDrift`, 65 host key refused, 66 the mounted script is not
-//! the pinned one, 67 the mounted provider CA is not, 1 anything else. On success
-//! and on drift, the accepted host key's fingerprint is written to the termination message.
+//! the pinned one, 67 the mounted provider CA is not, 68 the placement credential refused, 69
+//! no acceptable key exchange (ADR-0020), 1 anything else. On success and on drift, the
+//! accepted host key's fingerprint and the negotiated key exchange are written to the
+//! termination message.
 
 use std::path::Path;
 use std::process::ExitCode;
@@ -108,9 +110,11 @@ async fn run() -> i32 {
         cfg.run.clone(),
         cfg.placement.clone(),
         verifier,
+        cfg.key_exchange,
     );
     let outcome = steps::bootstrap(&mut ssh, &plan).await;
     let fingerprint = ssh.accepted_host_key();
+    let key_exchange = ssh.key_exchange();
     ssh.close().await;
     if let Some(fp) = &fingerprint {
         info!(fingerprint = %fp, "host key accepted");
@@ -122,21 +126,31 @@ async fn run() -> i32 {
             return EXIT_FAILED;
         }
     };
+    log_outcome(outcome);
+    if matches!(outcome, Outcome::Succeeded | Outcome::ScriptDrift) {
+        report(fingerprint, key_exchange);
+    }
+    exit_code(outcome)
+}
+
+/// Says how the run ended. Never a credential, never a command line.
+fn log_outcome(outcome: Outcome) {
     match outcome {
         Outcome::Succeeded => info!("bootstrap succeeded"),
         Outcome::ScriptDrift => {
             warn!("ScriptDrift: the install script is not in place; nothing ran");
         }
         Outcome::HostKeyRefused => warn!("the host key was refused; nothing was authenticated"),
+        Outcome::KeyExchangeRefused => warn!(
+            "the host offers no key exchange, cipher or MAC this bootstrap accepts; nothing \
+             was authenticated. It needs OpenSSH 9.9 or later (mlkem768x25519-sha256), or the \
+             Host's ssh.keyExchange set to Classical"
+        ),
         Outcome::PlacementRefused => {
             warn!("the host refused the placement credential; nothing was placed and nothing ran");
         }
         Outcome::Failed(step, status) => warn!(step = ?step, status, "a step failed"),
     }
-    if matches!(outcome, Outcome::Succeeded | Outcome::ScriptDrift) {
-        report(fingerprint);
-    }
-    exit_code(outcome)
 }
 
 /// What the steps need of the placement credential: whether it is root, and its public key
@@ -191,9 +205,10 @@ fn public_key(c: &faubourg_api::credentials::SshCredentials) -> Option<String> {
     Some(format!("{} {}", fields.next()?, fields.next()?))
 }
 
-fn report(fingerprint: Option<String>) {
+fn report(fingerprint: Option<String>, key_exchange: Option<String>) {
     let body = serde_json::to_string(&Report {
         host_key: fingerprint,
+        key_exchange,
     })
     .unwrap_or_else(|_| "{}".into());
     if let Err(e) = std::fs::write(TERMINATION_LOG, body) {

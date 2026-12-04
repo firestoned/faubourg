@@ -123,3 +123,12 @@ run exited 0 and this Job placed, and a failed revoke fails the Job (`Revoke`). 
 credential the host refuses is its own outcome, exit 68 (`PlacementRefused`), and fails the Job
 at once like 64 to 67. `bootstrap-test` covers a failed run that keeps the key, the revoke after a
 successful run, and a revoked key refused with 68.
+
+*Amended 2026-12-03 by [ADR-0020](0020-post-quantum-key-exchange.md):* the client no longer
+inherits russh's default offer. It offers `mlkem768x25519-sha256` only (and Curve25519 when the
+Host opts out), 256-bit ciphers, and the host key types of decision 2. A host that shares none
+of it is its own outcome, exit 69 (`KeyExchangeRefused`), failing the Job at once like 64 to 68.
+The report of decision 7 gains `keyExchange`, and the log the exchange and cipher of each
+connection. Decision 1's "`ring`" stands for russh; ADR-0020 decision 7 brings `aws-lc-rs` into
+the tree for TLS to the API server, once built. `bootstrap-test` covers a host limited to a
+classical exchange, to a finite-field group and to AES-128.
