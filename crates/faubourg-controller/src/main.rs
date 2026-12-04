@@ -27,6 +27,13 @@ async fn main() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
+    // Before any client: TLS to the API server offers only the hybrid ML-KEM exchange
+    // (ADR-0020 decision 6). A server without it fails the handshake.
+    if let Err(e) = faubourg_api::tls::install() {
+        error!(error = %e, "refusing to start");
+        return ExitCode::FAILURE;
+    }
+    info!(key_exchange = ?faubourg_api::tls::KEY_EXCHANGE, "TLS to the API server requires the hybrid exchange");
     let client = match kube::Client::try_default().await {
         Ok(c) => c,
         Err(e) => {

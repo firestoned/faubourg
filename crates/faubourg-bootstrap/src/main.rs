@@ -38,6 +38,12 @@ async fn main() -> ExitCode {
 }
 
 async fn run() -> i32 {
+    // Before any client: TLS to the API server offers only the hybrid ML-KEM exchange
+    // (ADR-0020 decision 6). A server without it fails the handshake, so no token is minted.
+    if let Err(e) = faubourg_api::tls::install() {
+        error!(error = %e, "refusing to start");
+        return EXIT_FAILED;
+    }
     let cfg = match Config::load(&|k| std::env::var(k).ok(), Path::new("/")) {
         Ok(c) => c,
         // Before any connection, to the API server or to the host (ADR-0013 decision 4).

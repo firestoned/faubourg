@@ -130,5 +130,5 @@ Host opts out), 256-bit ciphers, and the host key types of decision 2. A host th
 of it is its own outcome, exit 69 (`KeyExchangeRefused`), failing the Job at once like 64 to 68.
 The report of decision 7 gains `keyExchange`, and the log the exchange and cipher of each
 connection. Decision 1's "`ring`" stands for russh; ADR-0020 decision 7 brings `aws-lc-rs` into
-the tree for TLS to the API server, once built. `bootstrap-test` covers a host limited to a
+the tree for TLS to the API server (built 2026-12-04). `bootstrap-test` covers a host limited to a
 classical exchange, to a finite-field group and to AES-128.

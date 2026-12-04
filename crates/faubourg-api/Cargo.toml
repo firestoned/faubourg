@@ -12,6 +12,11 @@ repository.workspace = true
 authors.workspace = true
 publish.workspace = true
 
+[features]
+# The rustls provider both binaries install (ADR-0020 decision 6). Off for anything that only
+# needs the types.
+tls = ["dep:rustls"]
+
 [dependencies]
 kube         = { workspace = true }
 k8s-openapi  = { workspace = true }
@@ -21,6 +26,13 @@ serde_json   = { workspace = true }
 serde-saphyr = { workspace = true }
 thiserror    = { workspace = true }
 clap         = { workspace = true }
+rustls       = { workspace = true, optional = true }
+
+[dev-dependencies]
+# a throwaway certificate for the in-memory handshake tests of `tls`
+rcgen  = { version = "0.14", default-features = false, features = ["crypto", "aws_lc_rs"] }
+# tls12 as the binaries have it (through kube), to prove a TLS 1.2 server is refused
+rustls = { workspace = true, features = ["tls12"] }
 
 [lints]
 workspace = true

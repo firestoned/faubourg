@@ -9,9 +9,10 @@ signatures where the protocol has them; a recorded exception everywhere else. AD
 item.
 
 **Status: in progress.** Audit done 2026-12-03 against v0.1.8 (ADR-0001 … ADR-0019). ADR-0020
-Accepted 2026-12-03; phase A done, phase B (SSH) done but for its live run, phase D's accepted
-risks written. Phase C (TLS to the Kubernetes API) is next. The audit table below is the state
-before ADR-0020: rows 1 and 2 are closed by phase B.
+Accepted 2026-12-03; phase A done, phase B (SSH) done but for its live run, phase C (TLS to the
+Kubernetes API) done 2026-12-04, phase D's accepted risks written. Phase E (what faubourg only
+configures or depends on) is next. The audit table below is the state before ADR-0020: rows 1
+and 2 are closed by phase B, row 5 by phase C.
 
 ## Audit: where faubourg stands (2026-12-03)
 
@@ -64,7 +65,7 @@ can ship today.
       register for signatures; amendment notes on ADR-0006, ADR-0010 and ADR-0012
 - [x] CALM: the key exchange the bootstrap-to-host relationship requires; `make
       calm-validate`, `make calm-diagrams`
-- [ ] CALM: the same on the controller-to-API relationships, with phase C
+- [x] CALM: the same on the controller-to-API and Job-to-API relationships
 - [x] `CONTRIBUTING.md` and `docs/development.md` point at the rule
 
 ### B. SSH: require the hybrid exchange (rows 1 and 2)
@@ -90,15 +91,19 @@ can ship today.
 
 ### C. TLS to the Kubernetes API (row 5)
 
-- [ ] Spike on the build host: both images built static with the chosen backend, `cargo deny
-      check` green, image size and build time noted
-- [ ] Failing test first: the client's TLS configuration offers `X25519MLKEM768` first (and,
-      if ADR-0020 requires it, nothing classical)
-- [ ] kube's feature moved off `ring`; `deny.toml` and the comment on the russh pin in
-      `Cargo.toml` updated; the single-backend question applied to russh
-- [ ] `controller-test` and `e2e-test` on a kind node image whose API server offers the group;
-      a check that the handshake used it
-- [ ] Docs: the minimum Kubernetes version in `docs/guides/installing.md`
+- [x] Spike on the build host: both images built static with `aws-lc-rs` in the release
+      Alpine image with no extra package, `cargo deny check` green
+- [x] Tests first: the provider offers `X25519MLKEM768` and nothing else, and only 256-bit
+      TLS 1.3 suites; in-memory handshakes against a server limited to classical groups, to
+      AES-128 and to TLS 1.2 (each refused), and against one with the group (negotiated)
+- [x] kube's feature moved off `ring`; one provider in `faubourg-api`'s `tls` module,
+      installed by both binaries before any client; the comment on the russh pin in
+      `Cargo.toml` updated. `deny.toml` needed no change. russh stays on `ring` (ADR-0020
+      decision 7; threat model R-24)
+- [x] `make integration` on kind's current node image: every API call of the controller and
+      of the bootstrap image goes through the provider, which has no other group to use, so a
+      passing run is the check that the handshake used it
+- [x] Docs: the minimum Kubernetes version in `docs/guides/installing.md`
 
 ### D. Signatures: the exception register (rows 3, 4, 6, 7, 11)
 
@@ -126,16 +131,16 @@ Nothing to implement until an upstream ships. Each row becomes an accepted risk 
 
 ### F. Keeping it true
 
-- [ ] A check in `make check` that fails when a classical-only algorithm name appears in the
-      offered lists (the unit tests of B and C are that check; no separate grep unless they
-      prove not enough)
+- [x] A check in `make check` that fails when a classical-only algorithm name appears in the
+      offered lists: the unit tests of B and C are that check
 - [ ] Dependabot: russh, rustls and the crypto backend in one reviewed group, with this
       roadmap's inventory rechecked in the same pull request
 - [x] Threat-model full pass for ADR-0020 decisions 1 to 5 and 8 (twenty-third pass,
       2026-12-03)
-- [ ] Threat-model full pass for decisions 6 and 7, with phase C: TB-1, TB-6, §7 hardening
-      (the `ring` line), R-22 closed, the stamp bumped
-- [ ] README status table row; this board row to done
+- [x] Threat-model full pass for decisions 6 and 7 (twenty-fourth pass, 2026-12-04): TB-1,
+      TB-7, §7 hardening, R-22 closed, R-24 added
+- [x] README status table row
+- [ ] This board row to done, once phase E and the live run are
 
 ## Out of scope
 

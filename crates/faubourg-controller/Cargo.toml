@@ -17,10 +17,10 @@ name = "faubourg-controller"
 path = "src/main.rs"
 
 [dependencies]
-faubourg-api       = { workspace = true }
+faubourg-api       = { workspace = true, features = ["tls"] }
 banlieue-api       = { workspace = true }
 k8s-openapi        = { workspace = true }
-kube               = { workspace = true, features = ["client", "runtime", "rustls-tls", "ring"] }
+kube               = { workspace = true, features = ["client", "runtime", "rustls-tls", "aws-lc-rs"] }
 serde              = { workspace = true }
 serde_json         = { workspace = true }
 sha2               = { workspace = true }

@@ -16,9 +16,15 @@ parameters and the controller's environment, written by the same render.
 
 ## Before you start
 
-- Kubernetes 1.30 or later (ValidatingAdmissionPolicy), with kube-controller-manager running
-  with `--use-service-account-credentials`
-  ([ADR-0008](../adr/0008-bootstrap-jobs-constrained-by-admission-policy.md)).
+- Kubernetes 1.33 or later, with kube-controller-manager running with
+  `--use-service-account-credentials`
+  ([ADR-0008](../adr/0008-bootstrap-jobs-constrained-by-admission-policy.md)). 1.33 is the
+  first release whose API server offers the hybrid post-quantum key exchange
+  `X25519MLKEM768` in TLS 1.3, and faubourg offers nothing else
+  ([ADR-0020](../adr/0020-post-quantum-key-exchange.md)): against an older API server, one run
+  with it switched off (`GODEBUG=tlsmlkem=0`), or a TLS-terminating proxy in front of
+  `kubernetes.default.svc` that lacks it, the controller logs that it cannot read the leader
+  Lease, retries, and never starts work.
 - banlieue installed, with an `External` ProviderClass for Cloud Hypervisor
   ([ADR-0011](../adr/0011-the-hosts-provider-and-its-identity.md)).
 

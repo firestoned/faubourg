@@ -5,8 +5,8 @@
 > *Revisit when*. New work never adds a classical-only mechanism silently.
 >
 > faubourg is **not** all there yet. ADR-0020 decides how the existing channels meet this rule:
-> SSH to hosts does; TLS to the Kubernetes API is decided and not built; signatures are
-> recorded exceptions. The inventory and the remaining work are
+> SSH to hosts and TLS to the Kubernetes API require a hybrid ML-KEM exchange; signatures are
+> recorded exceptions; what faubourg only configures or depends on is not verified yet. The inventory and the remaining work are
 > [roadmap 05](../../.github/community/05-post-quantum-cryptography.md). This rule governs new
 > work; it does not claim the existing code complies.
 
