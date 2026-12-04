@@ -60,6 +60,9 @@ Rules worth knowing before you write code:
   never logged, formatted with `Debug`, or compared in assertions.
 - **No real infrastructure.** This repository is public: placeholders only
   ([`no-real-infrastructure.md`](.claude/rules/no-real-infrastructure.md)).
+- **Post-quantum cryptography.** No new classical-only key exchange or signature without a
+  recorded exception ([`post-quantum-cryptography.md`](.claude/rules/post-quantum-cryptography.md),
+  [roadmap 05](.github/community/05-post-quantum-cryptography.md)).
 - **banlieue owns the host agent and VM placement** ([ADR-0002](docs/adr/0002-banlieue-provider-is-the-host-agent.md)).
 - **No em-dashes** in prose or comments.
 

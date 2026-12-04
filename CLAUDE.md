@@ -16,6 +16,9 @@
   default.
 - banlieue owns the per-host agent (its host-resident Cloud Hypervisor provider) and VM
   placement. faubourg does not reimplement either (ADR-0002).
+- Post-quantum cryptography: new work never adds a classical-only key exchange, signature
+  or sub-256-bit symmetric algorithm without a recorded exception. The code is not there
+  yet: roadmap 05 has the audit and the plan.
 - Licenses: permissive or foundation-governed only; `cargo deny` enforces the allowlist.
 
 Full rules, adapted from banlieue and mediatore, live in `.claude/rules/`:
@@ -28,6 +31,9 @@ Full rules, adapted from banlieue and mediatore, live in `.claude/rules/`:
   composites, SHA pinning, `workflow_call`.
 - `rules/no-real-infrastructure.md`: public repo; placeholders only, sweep the diff before
   finishing.
+- `rules/post-quantum-cryptography.md`: ML-KEM key exchange (hybrid allowed), post-quantum
+  signatures where the protocol has them, fail closed on downgrade, an ADR for every
+  cryptographic choice.
 - Roadmaps: status board in `ROADMAPS.md`, detail docs in `.github/community/NN-name.md`
   (lowercase-hyphen, contiguous from 00). Update the board row in the same commit that
   changes an item's state.
