@@ -25,7 +25,11 @@ ADR  ->  CALM  ->  TDD  ->  implement  ->  docs  ->  threat model
    header stamp bumped. An ADR is not implemented until this pass is done.
 
 The full rules are in
-[`.claude/rules/`](https://github.com/firestoned/faubourg/tree/main/.claude/rules).
+[`.claude/rules/`](https://github.com/firestoned/faubourg/tree/main/.claude/rules). One of them
+decides every cryptographic choice: key exchange is post-quantum (hybrid ML-KEM), a classical
+algorithm is a recorded exception, and a downgrade is refused, not silent
+([`post-quantum-cryptography.md`](https://github.com/firestoned/faubourg/blob/main/.claude/rules/post-quantum-cryptography.md),
+[ADR-0020](adr/0020-post-quantum-key-exchange.md)).
 
 ## Make targets
 

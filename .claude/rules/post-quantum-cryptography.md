@@ -4,10 +4,11 @@
 > with a quantum computer, or be a recorded exception with a named upstream blocker and a
 > *Revisit when*. New work never adds a classical-only mechanism silently.
 >
-> faubourg is **not** there today. The inventory of what is and is not post-quantum, and the
-> work to close the gap, is [roadmap 05](../../.github/community/05-post-quantum-cryptography.md).
-> Until its ADR is accepted, this rule governs new work; it does not claim the existing code
-> complies.
+> faubourg is **not** all there yet. ADR-0020 decides how the existing channels meet this rule:
+> SSH to hosts does; TLS to the Kubernetes API is decided and not built; signatures are
+> recorded exceptions. The inventory and the remaining work are
+> [roadmap 05](../../.github/community/05-post-quantum-cryptography.md). This rule governs new
+> work; it does not claim the existing code complies.
 
 ## Requirements
 

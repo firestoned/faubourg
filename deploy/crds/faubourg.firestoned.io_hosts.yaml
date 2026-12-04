@@ -103,6 +103,14 @@ spec:
                     - Strict
                     - TrustOnFirstUse
                     type: string
+                  keyExchange:
+                    description: |-
+                      The key exchange the bootstrap accepts from the host (ADR-0020 decision 4).
+                      `PostQuantum`, the default, refuses a host that cannot do the hybrid ML-KEM exchange.
+                    enum:
+                    - PostQuantum
+                    - Classical
+                    type: string
                   placementSecretRef:
                     description: |-
                       Optional privileged credential, used only to place or update the script and its

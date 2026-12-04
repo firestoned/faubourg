@@ -112,6 +112,10 @@ pub struct SshSpec {
     /// Remove the placement key from the host once placement succeeds.
     #[serde(default)]
     pub revoke_after_bootstrap: bool,
+    /// The key exchange the bootstrap accepts from the host (ADR-0020 decision 4).
+    /// `PostQuantum`, the default, refuses a host that cannot do the hybrid ML-KEM exchange.
+    #[serde(default, skip_serializing_if = "KeyExchange::is_post_quantum")]
+    pub key_exchange: KeyExchange,
 }
 
 fn default_ssh_port() -> u16 {
@@ -133,6 +137,28 @@ pub enum HostKeyPolicy {
     Strict,
     /// Accept the first key seen, record its fingerprint in status, and pin it.
     TrustOnFirstUse,
+}
+
+/// The SSH key exchange a bootstrap accepts (ADR-0020).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub enum KeyExchange {
+    /// Only the hybrid `mlkem768x25519-sha256`. A host that cannot do it (OpenSSH before 9.9)
+    /// is refused with `KeyExchangeRefused`.
+    #[default]
+    PostQuantum,
+    /// Also `curve25519-sha256`, for a host that cannot do the hybrid exchange yet. A recorded
+    /// session can be decrypted later by a quantum computer; the Host carries a
+    /// `WeakKeyExchange` condition while this is set.
+    Classical,
+}
+
+impl KeyExchange {
+    /// True for [`KeyExchange::PostQuantum`]; it is not written, so a Host from before
+    /// ADR-0020 keeps its exact shape and its bootstrap inputs.
+    #[must_use]
+    pub fn is_post_quantum(&self) -> bool {
+        *self == Self::PostQuantum
+    }
 }
 
 /// How the host is prepared.
@@ -334,6 +360,7 @@ mod tests {
                 placement_secret_ref: None,
                 host_key_policy: HostKeyPolicy::Strict,
                 revoke_after_bootstrap: false,
+                key_exchange: KeyExchange::PostQuantum,
             }),
             bootstrap: BootstrapSpec::default(),
             cordoned: false,
@@ -380,10 +407,30 @@ mod tests {
         assert_eq!(ssh.port, 22);
         assert_eq!(ssh.host_key_policy, HostKeyPolicy::Strict);
         assert!(!ssh.revoke_after_bootstrap);
+        assert_eq!(ssh.key_exchange, KeyExchange::PostQuantum);
         assert_eq!(s.bootstrap.method, BootstrapMethod::Script);
         assert_eq!(s.bootstrap.script_ref, None);
         assert_eq!(ssh.placement_secret_ref, None);
         assert!(!s.cordoned);
+    }
+
+    /// ADR-0020 decision 4: the default is not written, so an existing Host's bootstrap inputs
+    /// do not change; the opt-out is, and reads back.
+    #[test]
+    fn the_key_exchange_is_written_only_when_classical() {
+        let mut s = valid();
+        let json = serde_json::to_value(&s).unwrap();
+        assert!(json["ssh"].get("keyExchange").is_none(), "{json}");
+        s.ssh.as_mut().unwrap().key_exchange = KeyExchange::Classical;
+        let json = serde_json::to_value(&s).unwrap();
+        assert_eq!(json["ssh"]["keyExchange"], "Classical");
+        let back: HostSpec = serde_json::from_value(json).unwrap();
+        assert_eq!(back.ssh.unwrap().key_exchange, KeyExchange::Classical);
+        assert!(
+            serde_json::from_str::<SshSpec>(r#"{"secretRef":{"name":"k"},"keyExchange":"None"}"#)
+                .is_err(),
+            "an unknown value is refused, not defaulted"
+        );
     }
 
     #[test]

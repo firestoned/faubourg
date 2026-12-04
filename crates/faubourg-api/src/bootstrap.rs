@@ -54,6 +54,9 @@ pub const ENV_HOST_KEY_POLICY: &str = "FAUBOURG_HOST_KEY_POLICY";
 pub const ENV_ACCEPTED_HOST_KEY: &str = "FAUBOURG_ACCEPTED_HOST_KEY";
 /// Env: `true` to remove the placement key from the host once placement succeeds.
 pub const ENV_REVOKE_PLACEMENT: &str = "FAUBOURG_REVOKE_PLACEMENT";
+/// Env: `Classical` to also accept `curve25519-sha256` (ADR-0020 decision 4). Absent, or
+/// `PostQuantum`, accepts only the hybrid ML-KEM exchange.
+pub const ENV_KEY_EXCHANGE: &str = "FAUBOURG_KEY_EXCHANGE";
 /// The sha256 the bootstrap policy pins for the mounted script (ADR-0013 decision 4).
 pub const ENV_SCRIPT_SHA256: &str = "FAUBOURG_SCRIPT_SHA256";
 /// The sha256 the bootstrap policy pins for the mounted provider CA (ADR-0016), when one is.
@@ -97,6 +100,11 @@ pub const EXIT_PROVIDER_CA_UNPINNED: i32 = 67;
 /// revoked it (ADR-0019 decision 2). Nothing was placed and nothing ran. Fails the Job at once:
 /// only authorizing the key on the host again fixes it.
 pub const EXIT_PLACEMENT_REFUSED: i32 = 68;
+/// Exit code: the host and the bootstrap share no key exchange, cipher or MAC (ADR-0020
+/// decision 3): typically an OpenSSH before 9.9, without the hybrid ML-KEM exchange. Nothing
+/// was authenticated. Fails the Job at once: only upgrading the host's sshd, or an explicit
+/// `keyExchange: Classical`, fixes it.
+pub const EXIT_KEY_EXCHANGE_REFUSED: i32 = 69;
 
 /// The bootstrap container's termination message (ADR-0010 decision 7), as JSON.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -105,6 +113,10 @@ pub struct Report {
     /// The host key's fingerprint, `SHA256:<base64>`, when a key was seen and accepted.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub host_key: Option<String>,
+    /// The key exchange the run negotiated, as SSH names it (ADR-0020 decision 5). For a
+    /// person reading the pod; the controller does not act on it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub key_exchange: Option<String>,
 }
 
 /// True for an OpenSSH SHA256 fingerprint: `SHA256:` and 43 characters of unpadded base64.
@@ -142,10 +154,20 @@ mod tests {
     fn the_report_is_small_json() {
         let r = Report {
             host_key: Some("SHA256:uNiVztksCsDhcc0u9e8BujQXVUpKZIDTMczCvj3tD2s".into()),
+            key_exchange: None,
         };
         assert_eq!(
             serde_json::to_string(&r).unwrap(),
             r#"{"hostKey":"SHA256:uNiVztksCsDhcc0u9e8BujQXVUpKZIDTMczCvj3tD2s"}"#
+        );
+        let r = Report {
+            key_exchange: Some("mlkem768x25519-sha256".into()),
+            ..r
+        };
+        assert!(
+            serde_json::to_string(&r)
+                .unwrap()
+                .ends_with(r#","keyExchange":"mlkem768x25519-sha256"}"#)
         );
         assert_eq!(serde_json::to_string(&Report::default()).unwrap(), "{}");
     }

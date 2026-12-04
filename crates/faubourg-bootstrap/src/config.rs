@@ -9,8 +9,8 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use faubourg_api::bootstrap::{
-    ENV_ACCEPTED_HOST_KEY, ENV_ADDRESS, ENV_HOST, ENV_HOST_KEY_POLICY, ENV_PORT, ENV_PROVIDER,
-    ENV_PROVIDER_API_SERVER, ENV_PROVIDER_CA_SHA256, ENV_PROVIDER_NAMESPACE,
+    ENV_ACCEPTED_HOST_KEY, ENV_ADDRESS, ENV_HOST, ENV_HOST_KEY_POLICY, ENV_KEY_EXCHANGE, ENV_PORT,
+    ENV_PROVIDER, ENV_PROVIDER_API_SERVER, ENV_PROVIDER_CA_SHA256, ENV_PROVIDER_NAMESPACE,
     ENV_PROVIDER_SERVICE_ACCOUNT, ENV_REVOKE_PLACEMENT, ENV_SCRIPT_SHA256, KUBE_API_CA_FILE,
     KUBE_API_TOKEN_FILE, MOUNT_CREDENTIALS, MOUNT_KUBE_API, MOUNT_PLACEMENT, MOUNT_PROVIDER_CA,
     MOUNT_SCRIPT, PROVIDER_CA_FILE, SCRIPT_FILE, is_fingerprint,
@@ -22,7 +22,7 @@ use faubourg_api::credentials::{
     CredentialError, KEY_CERTIFICATE, KEY_KNOWN_HOSTS, KEY_PASSPHRASE, KEY_PASSWORD,
     KEY_PRIVATE_KEY, KEY_USERNAME, SshCredentials,
 };
-use faubourg_api::host::HostKeyPolicy;
+use faubourg_api::host::{HostKeyPolicy, KeyExchange};
 
 /// The keys of a credential Secret that are read. Nothing else in the volume is opened.
 const SECRET_KEYS: [&str; 6] = [
@@ -51,6 +51,9 @@ pub struct Config {
     pub accepted_host_key: Option<String>,
     /// Remove the placement key once placement succeeds.
     pub revoke_placement: bool,
+    /// The key exchange accepted from the host (ADR-0020). Hybrid ML-KEM only, unless the Job
+    /// says `Classical`.
+    pub key_exchange: KeyExchange,
     /// The scoped run credential.
     pub run: SshCredentials,
     /// The privileged placement credential, when mounted.
@@ -82,6 +85,7 @@ impl std::fmt::Debug for Config {
             .field("policy", &self.policy)
             .field("accepted_host_key", &self.accepted_host_key)
             .field("revoke_placement", &self.revoke_placement)
+            .field("key_exchange", &self.key_exchange)
             .field("run_user", &self.run.username)
             .field(
                 "placement_user",
@@ -161,6 +165,12 @@ impl Config {
             Some("true") => true,
             Some(_) => return Err(ConfigError::InvalidEnv(ENV_REVOKE_PLACEMENT)),
         };
+        // Absent is the strict one: a Job that says nothing gets no classical exchange.
+        let key_exchange = match get(ENV_KEY_EXCHANGE).as_deref() {
+            None | Some("PostQuantum") => KeyExchange::PostQuantum,
+            Some("Classical") => KeyExchange::Classical,
+            Some(_) => return Err(ConfigError::InvalidEnv(ENV_KEY_EXCHANGE)),
+        };
 
         let run =
             credential(root, MOUNT_CREDENTIALS, "credentials")?.ok_or(ConfigError::Credential {
@@ -193,6 +203,7 @@ impl Config {
             policy,
             accepted_host_key,
             revoke_placement,
+            key_exchange,
             run,
             placement,
             script,
@@ -375,7 +386,22 @@ mod tests {
         assert_eq!(c.run.username, "faubourg");
         assert!(c.placement.is_none());
         assert!(!c.revoke_placement);
+        assert_eq!(c.key_exchange, KeyExchange::PostQuantum);
         assert_eq!(c.script, b"#!/bin/sh\n");
+    }
+
+    /// ADR-0020 decision 4: a classical exchange only when the Job says so, in so many words.
+    #[test]
+    fn the_key_exchange_is_post_quantum_unless_the_job_says_classical() {
+        for (v, want) in [
+            ("PostQuantum", KeyExchange::PostQuantum),
+            ("Classical", KeyExchange::Classical),
+        ] {
+            let c = Config::load(&env(&[(ENV_KEY_EXCHANGE, v)]), &root()).unwrap();
+            assert_eq!(c.key_exchange, want, "{v}");
+        }
+        let c = Config::load(&env(&[(ENV_KEY_EXCHANGE, "")]), &root()).unwrap();
+        assert_eq!(c.key_exchange, KeyExchange::PostQuantum, "empty is absent");
     }
 
     #[test]
@@ -404,6 +430,8 @@ mod tests {
             (ENV_HOST_KEY_POLICY, "None"),
             (ENV_ACCEPTED_HOST_KEY, "MD5:aa"),
             (ENV_REVOKE_PLACEMENT, "yes"),
+            (ENV_KEY_EXCHANGE, "classical"),
+            (ENV_KEY_EXCHANGE, "Any"),
         ] {
             assert!(Config::load(&env(&[(k, v)]), &root()).is_err(), "{k}={v:?}");
         }

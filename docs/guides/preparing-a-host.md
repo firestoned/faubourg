@@ -7,6 +7,14 @@ faubourg prepares a host by running **one shell script**, `/opt/faubourg/install
 under **one sudo rule**. The script is yours: the default one installs banlieue's
 host-resident provider, and you can replace it entirely.
 
+## What the host needs first
+
+An sshd the bootstrap Job can reach, offering the hybrid key exchange `mlkem768x25519-sha256`
+and a 256-bit cipher: OpenSSH 9.9 or later with its defaults (Debian 13 and current Alpine
+qualify, Debian 12 does not). An older host is refused with `KeyExchangeRefused` unless its
+Host sets `ssh.keyExchange: Classical`
+([SSH credentials](ssh-credentials.md#key-exchange)).
+
 ## What ends up on the host
 
 | Path | Owner and mode | Purpose |
