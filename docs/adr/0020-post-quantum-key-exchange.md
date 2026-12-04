@@ -9,7 +9,7 @@
 
 faubourg opens two kinds of channel itself: SSH from the bootstrap Job to a host (ADR-0010),
 and TLS from the controller and the bootstrap pod to the Kubernetes API. The audit in
-[roadmap 05](../../.github/community/05-post-quantum-cryptography.md) found that neither
+[roadmap 05](https://github.com/firestoned/faubourg/blob/main/.github/community/05-post-quantum-cryptography.md) found that neither
 requires a post-quantum key exchange:
 
 - russh offers `mlkem768x25519-sha256` first, then `curve25519-sha256` and finite-field
