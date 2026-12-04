@@ -24,4 +24,4 @@
 | [0017](0017-host-drain-moves-vms-through-banlieue.md) | Draining a host asks banlieue to move its VMs within the zone | Accepted (amended by ADR-0018) |
 | [0018](0018-a-zone-names-its-provider-class.md) | A zone names its provider class; Cloud Hypervisor, Firecracker and libvirt hosts | Accepted (amended 2026-11-19, waits on banlieue ADR-0157 for libvirt) |
 | [0019](0019-placement-key-revocation-and-script-updates.md) | When the placement key is revoked, and how a revoked host gets a new script | Accepted |
-| [0020](0020-post-quantum-key-exchange.md) | Key exchange is post-quantum, refused instead of downgraded | Accepted (decisions 6 and 7 not built yet: roadmap 05 phase C) |
+| [0020](0020-post-quantum-key-exchange.md) | Key exchange is post-quantum, refused instead of downgraded | Accepted |

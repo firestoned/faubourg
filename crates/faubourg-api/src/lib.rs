@@ -12,6 +12,8 @@ pub mod crd;
 pub mod credentials;
 pub mod host;
 pub mod policy;
+#[cfg(feature = "tls")]
+pub mod tls;
 pub mod validation;
 pub mod zone;
 

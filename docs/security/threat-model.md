@@ -4,91 +4,11 @@ SPDX-License-Identifier: Apache-2.0
 -->
 # Threat Model
 
-> **Status:** Living document. Last full pass **2026-12-03**, against the architecture
-> defined by **ADR-0001 … ADR-0020** (all Accepted;
-> ADR-0002, ADR-0005, ADR-0007, ADR-0008, ADR-0009, ADR-0010 and ADR-0011 amended, ADR-0009
-> decision 1 superseded by ADR-0014, ADR-0003 amended after banlieue ADR-0124, ADR-0011 amended
-> by ADR-0016 and after banlieue ADR-0126, ADR-0004 and ADR-0015 amended by ADR-0017,
-> ADR-0002, ADR-0003, ADR-0005, ADR-0007, ADR-0011 and ADR-0017 amended by ADR-0018,
-> ADR-0006 and ADR-0010 amended by ADR-0019, ADR-0006, ADR-0010 and ADR-0012 amended by
-> ADR-0020).
-> Twenty-third pass, for ADR-0020 decisions 1 to 5 and 8: the bootstrap offers a host only the
-> hybrid ML-KEM key exchange (`mlkem768x25519-sha256`) and 256-bit ciphers, written out instead
-> of inherited from russh; a host that shares none of it is refused before anything is
-> authenticated (exit 69, `KeyExchangeRefused`), failing the Job at once; a per-Host
-> `keyExchange: Classical` adds Curve25519 and is flagged by a `WeakKeyExchange` condition; a
-> run logs and reports what it negotiated. **Decisions 6 and 7 (TLS to the Kubernetes API on
-> `X25519MLKEM768`) are decided and not built**: that exchange is still classical, recorded as
-> R-22, not as a control. One actor widened, the TB-3 edge and its text, one TB-1 row, three
-> TB-3 rows added and two rewritten, one TB-7 row, a hardening line, three assumptions, R-9
-> widened, R-20 to R-23 added. No new component, asset, identity, grant or boundary.
-> Twenty-second pass, for ADR-0019: the bootstrap revokes the placement key only after the
-> install script ran successfully, so a failed run keeps it and a fixed script can be placed
-> without a person on the host; a host that refuses the placement credential is its own outcome
-> (exit 68, `PlacementRefused`), failing the Job at once and halting a rollout there. A-1, two
-> TB-3 rows rewritten, one added, R-19 added (a revoked host needs a person for every re-pin until
-> short-lived placement certificates). No new component, identity, grant or boundary.
-> Twenty-first pass, after the live libvirt test on banlieue v0.6.1 (2026-11-30): a libvirt
-> host was adopted, and another bootstrapped from nothing, which closes R-17. The run found two
-> faults in the example script, both failing closed: it installed nothing from a fresh image's
-> empty package lists, and its guidance gave the client DN in openssl's order, which libvirtd
-> never matches, so it admitted no client. Both fixed; the first has `make host-scripts-test`.
-> No new component, grant or boundary.
-> Twentieth pass, for the ADR-0018 amendment closed on banlieue v0.6.1 (banlieue ADR-0157):
-> banlieue's credentialsRef policy now checks a Provider write only when it sets or changes the
-> connection, and accepts `reference` on the Secret in place of `get`. faubourg's controller is
-> granted `reference`, never a read, on Secrets in banlieue's namespace; what it may name is
-> bounded by `faubourg-provider-connection`, as before. Labelling an adopted libvirt Provider
-> needs no grant at all. A-9, the TB-1 edge and its text, three TB-1 rows, a hardening line, one
-> assumption and R-17 updated; no new component or boundary.
-> Nineteenth pass, for the ADR-0018 amendment after the first live libvirt test: banlieue's own
-> credentialsRef policy refuses faubourg's writes of a Provider that names a credential, since
-> faubourg's controller reads no Secret; such a refusal now fails the Host with
-> `ProviderApplyRefused`, and `controller-test` installs banlieue's policy. libvirt zones wait
-> for banlieue ADR-0157. One TB-1 row, R-17 rewritten; no new grant or boundary.
-> Eighteenth pass, for ADR-0018 as built in roadmap 04 phases B and C: a zone names its
-> banlieue ProviderClass, whose backend picks a driver from a closed set (`cloud-hypervisor`,
-> and `libvirt`); Firecracker is refused until banlieue ships it. A libvirt host runs no banlieue
-> process: banlieue's provider runs in the cluster and dials libvirtd over mutual TLS on 16514
-> with one client credential per zone, which faubourg names on the Provider and never reads,
-> bounded by a new admission policy, `faubourg-provider-connection`. A libvirt Host's bootstrap
-> mints nothing, its health is `ProviderReachable`, not a pod's Lease, and its drain moves
-> nothing. Two Hosts at one literal address are refused. Three components, A-16 and A-17, A-5,
-> A-9 and two actors widened, TB-8 and the diagram, ten TB-1 rows (one rewritten), one TB-3
-> row, R-16 to R-18. Seventeenth pass, for ADR-0017 decisions 2 to 7: `Host.spec.maintenance: Drain` cordons the
-> host and creates one banlieue `VirtualMachineMove` at a time for the VMs scheduled on it,
-> reporting `Drained`; clearing it deletes the moves not yet handing over. The controller gains
-> a cluster-wide read of banlieue `VirtualMachine`s and create, list and delete on
-> `VirtualMachineMove`s, and nothing more (no write to a VM, no change to a move). One
-> component, A-14 and A-15, A-9 widened, the TB-1 edge in the diagram, six TB-1 rows and R-15.
-> banlieue's mover is not shipped (its ADR-0127 Stage 1), so today a move is a request nothing
-> acts on. Sixteenth pass, for ADR-0017 decision 1 on banlieue v0.5.7: every member host's Provider
-> carries `banlieue.io/zone`, by the existing field manager, only while the Host's zone exists
-> and is valid. The key is faubourg's statement that the zone's hosts share their L2 segments,
-> on which banlieue will admit VM moves (banlieue ADR-0127; nothing in banlieue acts on it yet).
-> Two TB-1 rows, R-7 widened, R-14 added (a deleted Host's Provider keeps the key); no new
-> component, identity, grant or boundary.
-> Fifteenth pass, for ADR-0017: the zone's advisory `HostsMatch` condition, which reads the
-> members' Providers the controller already read. Fourteenth pass: faubourg reads the provider's
-> ServiceAccount name from banlieue instead of deriving it, which closes R-10 and roadmap 01.
-> The thirteenth pinned the CA hosts trust for the API server (ADR-0016). The twelfth closed R-4 (a cordon reaches banlieue's scheduler). The
-> eleventh added the zone controller (ADR-0015), the tenth leader election (ADR-0014), the
-> ninth pinned the install script's content (ADR-0013), the eighth closed R-3.
-> The shipped code is `crates/faubourg-api` (types, validation, the SSH
-> Secret contract, the Job-to-image contract), `crates/faubourg-controller` (the Host
-> reconciler and its binary) and `crates/faubourg-bootstrap` (the bootstrap image's binary, on
-> russh), with the admission policy, the RBAC and the controller Deployment in `deploy/` and
-> both images in `images/`. The policy (`make vap-test`), the controller with its own RBAC
-> (`make controller-test`), the image against a real OpenSSH host (`make bootstrap-test`) and a
-> bootstrap end to end on kind from the rendered install file (`make e2e-test`; banlieue
-> simulated) run in CI. v0.1.0 and v0.1.1 are released, signed and verified as the installing
-> guide says. On a real k0s cluster with a real banlieue, faubourg adopted a live Cloud
-> Hypervisor host, then bootstrapped it from nothing over its own sshd with a pinned host key:
-> placement created the scoped account, placed the script and the sudo rule and revoked its own
-> key, and the host's provider came up on the token the bootstrap pod minted. The live tests
-> found three bugs, each fixed with a test that reproduces it (ADR-0010 and ADR-0011 amended,
-> the example script's `--provider-binary`) and one new accepted risk (R-13). Every control
-> below exists and is cited; no component is planned.
+**Status:** living document, never finished: it is walked in full after every implemented decision.  
+**Created:** 2026-11-07  
+**Last full pass:** 2026-12-04, against [ADR-0001](../adr/0001-record-architecture-decisions.md) to [ADR-0020](../adr/0020-post-quantum-key-exchange.md); decisions 6 and 7 of [post-quantum key exchange](../adr/0020-post-quantum-key-exchange.md) are built: TLS to the Kubernetes API offers only the hybrid `X25519MLKEM768` exchange and 256-bit TLS 1.3 suites, on `aws-lc-rs`, and an API server without it fails the handshake. The certificate chain and the tokens stay classical (R-23). R-22 closed, R-24 added.  
+**Scope:** what is built; a proposed or rejected decision is not modeled, and a section says where part of one is not built.  
+**History:** one row per pass in [§10](#10-revision-log); the detail of each is in this file's git history.
 
 ## 1. What faubourg is, in security terms
 
@@ -225,7 +145,7 @@ flowchart LR
 | Controller reads SSH Secrets and leaks them | I | The controller's RBAC reads no Secret anywhere: its one verb on Secrets is `reference` in banlieue's namespace, which reads nothing (see the row on the `reference` grant below); none in the credentials namespace or elsewhere, and none on ConfigMaps but `get`, `list` and `watch` on A-8 by name, and no Pod create or subresource (`deploy/rbac/controller.yaml`; `vap-test` checks each with `auth can-i`, including that it cannot read the script, another ConfigMap in `faubourg-system`, or list them, and cannot get, list or watch a Secret in banlieue's namespace, nor `reference` one in the credentials namespace or `kube-system`). |
 | A script edited in place reaches hosts, unreviewed | T, E | It runs nowhere until the platform administrator pins its sha256 in A-8 (ADR-0013). The admission policy admits a Job only if its script volume's source, its one key and its `FAUBOURG_SCRIPT_SHA256` match a pinned entry, and every entry must be pinned (`deploy/admission/bootstrap-policy.yaml`; `vap-test`: another digest, no digest, another key, two keys, the whole source, a policy with an unpinned entry). The image hashes the mounted script before any connection and exits 66 on a mismatch (TB-2). |
 | A compromised controller has the pinned digest checked and another one used | T, E | The policy accepts exactly one `FAUBOURG_SCRIPT_SHA256`: with two, the container would see the last (`vap-test`: "a second digest after the pinned one"). |
-| A recorded session between a controller, or a bootstrap pod (TB-6), and the API server is decrypted later by a quantum computer | I | Not prevented today: kube's rustls runs on `ring`, which has no post-quantum group, so the exchange is classical (`crates/faubourg-controller/Cargo.toml`, `crates/faubourg-bootstrap/Cargo.toml`). What crosses it is bounded: the controller reads no Secret (first row), and the tokens that cross it live 600 seconds (A-11) or a day (A-10). ADR-0020 decision 6 requires `X25519MLKEM768`; it is not built (roadmap 05 phase C). Accepted until then, R-22. |
+| A recorded session between a controller, or a bootstrap pod (TB-6), and the API server is decrypted later by a quantum computer | I | Both binaries install one rustls provider before any client exists, whose only key exchange group is the hybrid `X25519MLKEM768` and whose only suites are the 256-bit TLS 1.3 ones (`crates/faubourg-api/src/tls.rs`, `only_the_hybrid_exchange_is_offered`, `only_256_bit_tls13_suites_are_offered`; installed in each `main.rs`). A server limited to classical groups, to AES-128 or to TLS 1.2 fails the handshake (`a_server_with_only_classical_exchanges_is_refused` and its neighbours), so there is nothing to downgrade to and no opt-out (ADR-0020 decision 6). The kind tests run every API call of the controller and the bootstrap image through it (`make integration`). The server is still authenticated by a classical certificate chain (R-23). |
 | A re-pin runs new root code on the whole fleet at once, or keeps going after it breaks a host | T, D | A Host that has bootstrapped before waits for a slot: at most `--max-rebootstraps` (default 1) re-bootstrap Jobs at once, and none starts while another Host's re-bootstrap has failed. The controller reconciles one Host at a time so the count is exact (`plan.rs`, `rollout`, `a_rebootstrap_waits_for_a_slot_and_keeps_its_phase`, `a_failed_rebootstrap_halts_the_rollout`; `controller.rs`, `concurrency(1)`, and every re-bootstrap Job event wakes every Host, so a held one sees a slot free or the halt at once (`only_a_rebootstrap_job_wakes_every_host`); `controller-test`: "one re-bootstrap starts", "a failed re-bootstrap halts the rollout"). |
 | A forged re-bootstrap Job halts the rollout | D | Creating a Job in the credentials namespace already takes a trusted role, and a halt fails closed: nothing runs until the Job is deleted. |
 | A Host's status is edited so its re-bootstrap skips the rollout | T | Of faubourg's identities only the controller writes `hosts/status` (`deploy/rbac/controller.yaml`); anyone else who can is a cluster administrator. A forged `bootstrappedInputs` changes when a Host runs, never what: the script is still the pinned one. |
@@ -356,6 +276,7 @@ flowchart LR
 | A tampered install file | T | Signed with `cosign sign-blob` by the release workflow and attached with its bundle (`build.yaml`, `release-manifests`); `docs/guides/installing.md` verifies it against the release tag's identity. |
 | A release ships a known-vulnerable image | T | Trivy scans every pushed digest; a release fails on a CRITICAL or HIGH finding (`build.yaml`, `images`). |
 | A quantum computer forges a signature on an image or the install file | S, T | Not prevented: Cosign's keyless signatures, Fulcio's certificates and GitHub's attestations are ECDSA, with no post-quantum option to choose. What an operator applied stays bound by SHA-256 digest, at the registry and at admission (first row). Accepted, R-23. |
+| The crypto library under TLS is C and assembly, and a fault in it reaches both binaries | T, I | `aws-lc-rs` comes from crates.io at the version in `Cargo.lock`, built `--locked` from source in the digest-pinned build image, with no system library and no git source (`deny.toml`, `[sources]`; the Containerfiles). `cargo audit` and `cargo deny` run on every pull request, Trivy on every pushed image. faubourg's own crates still forbid `unsafe`. Accepted beyond that, R-24. |
 | A compromised release workflow or `main` publishes a signed malicious image | T, E | Not prevented here: commit signatures and DCO are verified, every action is SHA-pinned and the token is read-only except in the two jobs that need more. The operator still chooses which release digest to apply. Accepted, R-12. |
 
 ### TB-8: banlieue's libvirt provider → a libvirt host's libvirtd
@@ -400,6 +321,10 @@ flowchart LR
   list in its own source, and refuses a host that has neither instead of downgrading; a
   classical exchange needs an explicit, flagged, per-Host opt-out (ADR-0020;
   `crates/faubourg-bootstrap/src/ssh.rs`, `make bootstrap-test`).
+- The controller and the bootstrap offer the Kubernetes API only the hybrid `X25519MLKEM768`
+  key exchange and 256-bit TLS 1.3 suites, from one list in faubourg's own source, installed
+  before any client is built; a server without it fails the handshake (ADR-0020 decision 6;
+  `crates/faubourg-api/src/tls.rs`).
 - The controller reads no Secret and no ConfigMap but A-8 (`deploy/rbac/controller.yaml`); its
   one Secret verb is `reference` in banlieue's namespace (banlieue ADR-0157). It runs with that
   RBAC and banlieue's credentialsRef policy in `make controller-test`, which fails on any RBAC
@@ -415,8 +340,8 @@ flowchart LR
 - Supply chain: `banlieue-api` comes from crates.io, pinned to an exact version (`Cargo.toml`),
   and `cargo deny` refuses any git source or other registry (`deny.toml`, `[sources]`); the one
   non-code license, CDLA-Permissive-2.0, is allowed for `webpki-root-certs` only. russh is
-  pinned exactly with the `ring` backend and no RSA, so neither `rsa` (open timing advisory)
-  nor `aws-lc-rs` is in the tree; Dependabot reviews russh bumps in their own group, and the
+  pinned exactly with the `ring` backend and no RSA, so `rsa` (open timing advisory) is not in
+  the tree; `aws-lc-rs` is, for TLS only (ADR-0020 decision 7), and `ring` only under russh; Dependabot reviews russh bumps in their own group, and the
   Containerfiles' base images are pinned by digest. CI
   (`.github/workflows/build.yaml`) verifies commit signatures and DCO sign-off, runs
   cargo-audit and cargo-deny, and refuses real infrastructure identifiers; every third-party
@@ -447,8 +372,9 @@ flowchart LR
 | R-19 | A host whose placement key was revoked needs a person to authorize it again for every re-pin of its script, including one that carries a security fix; until then the rollout halts there (`PlacementRefused`). Operators who want unattended rollouts can leave `revokeAfterBootstrap` off, which keeps A-1 authorized on the host. | Short-lived placement certificates from an SSH CA (ADR-0019 option (c), its own ADR) remove the standing key and the manual step. |
 | R-20 | A Host with `keyExchange: Classical` may bootstrap over Curve25519, so a recorded session (a password credential, a day's provider token, the script) can be decrypted once a quantum computer exists (ADR-0020 decision 4). Explicit, per Host, flagged by `WeakKeyExchange`, and still hybrid whenever the host can. | Every supported host distribution ships OpenSSH 9.9 or later: remove the field. |
 | R-21 | SSH authentication is classical on both sides: Ed25519 or ECDSA host keys, user keys and certificates. An attacker with a quantum computer at the time of a connection could impersonate a host or a credential's holder; a recording does not help them. OpenSSH has no post-quantum signature key type. | An OpenSSH release ships one and russh implements it. |
-| R-22 | TLS from the controller and the bootstrap pod to the Kubernetes API uses a classical key exchange. ADR-0020 decision 6 requires `X25519MLKEM768` and is not built; until it is, a recorded session can be decrypted later. It carries no Secret the controller reads (it reads none) and tokens of 600 seconds or a day. | Roadmap 05 phase C lands; it closes this risk. |
+| R-22 | Closed 2026-12-04: TLS from the controller and the bootstrap pod to the Kubernetes API offers only the hybrid `X25519MLKEM768` exchange (`crates/faubourg-api/src/tls.rs`; ADR-0020 decision 6), unit-tested for the refusal and run on kind by `make integration`. | n/a |
 | R-23 | Every signature faubourg relies on outside SSH is classical: the X.509 chains of the API server and of the provider CA (ADR-0016), ServiceAccount tokens, a libvirt zone's certificates (A-16, A-17), and Cosign's keyless signatures with GitHub's attestations (ADR-0012). None has a post-quantum form faubourg can adopt. Content faubourg pins is pinned by SHA-256, which a quantum computer does not break. | Kubernetes issues ML-DSA certificates and tokens; Sigstore's public instance offers a post-quantum or hybrid signature. Rechecked at every release (roadmap 05, phase D). |
+| R-24 | Two crypto backends are in the tree: `ring` under russh and `aws-lc-rs` (C and assembly) under rustls (ADR-0020 decision 7). Two libraries to track for advisories, and a memory-safety fault in the C one would sit in both binaries, which hold the bootstrap credentials or the controller's grants. Mitigated: pinned by `Cargo.lock`, built from source, audited on every pull request. | russh is proven on `aws-lc-rs`, or rustls ships `X25519MLKEM768` on a Rust backend; either leaves one. |
 | R-6 | Whoever administers the admission policy, its binding or A-8 (cluster-admin) can switch the protection off. | Never: that role is the root of trust for the cluster. |
 
 ## 9. Assumptions and out of scope
@@ -474,8 +400,9 @@ flowchart LR
 - The network path from cluster nodes to host SSH (ADR-0005 open question). The Host's
   address must reach the host's own sshd; another SSH front end on that address is refused by
   a pinned key (TB-3).
-- Kubernetes 1.30 or later (ValidatingAdmissionPolicy GA). `vap-test` runs on kind's current
-  release.
+- Kubernetes 1.33 or later: ValidatingAdmissionPolicy is GA from 1.30, and 1.33 is the first
+  whose API server offers `X25519MLKEM768` (ADR-0020 decision 6). An older one is not a weaker
+  install but a failing one. The kind tests run on kind's current release.
 - kube-controller-manager runs with `--use-service-account-credentials`, so Job pods are
   created as `system:serviceaccount:kube-system:job-controller`. Without it the Pod rule
   refuses every bootstrap pod (fails closed). Verify on each distribution; verified live on
@@ -514,3 +441,4 @@ flowchart LR
 | 2026-11-30 | 0001 … 0018 | Twenty-first pass: the live libvirt test (roadmap 04) on banlieue v0.6.1. One libvirt host adopted, one bootstrapped from nothing; **R-17 closed**. Two faults in `examples/host/install-libvirt.sh`, both failing closed, fixed: no package-list refresh on a fresh image (`make host-scripts-test`, new in CI), and the client DN documented in openssl's order instead of libvirt's. The component row for the example script updated. No new component, asset, actor, grant or boundary; diagram unchanged. |
 | 2026-12-01 | 0001 … 0019 | Twenty-second pass: ADR-0019 (Accepted; ADR-0006 decision 4 and ADR-0010 decision 6 amended). The placement key is revoked after a successful run, not after placement; a refused placement credential is exit 68, `PlacementRefused`, failing the Job at once and halting a rollout. A-1 widened (the key across a failed run), two TB-3 rows rewritten (the standing key, the fail-fast codes), one TB-3 row added (a revoked host takes no new script), R-19 added. No new component, identity, grant or boundary; diagram unchanged. |
 | 2026-12-03 | 0001 … 0020 | Twenty-third pass: ADR-0020 (Accepted; ADR-0006, ADR-0010 and ADR-0012 amended), decisions 1 to 5 and 8 as built in roadmap 05 phases A and B. The bootstrap's SSH offer is written out: `mlkem768x25519-sha256` only, 256-bit ciphers; a host that shares none is exit 69, `KeyExchangeRefused`, failing the Job at once; `spec.ssh.keyExchange: Classical` adds Curve25519 and sets `WeakKeyExchange`; the negotiated exchange is logged and reported. The network attacker widened to one who records now and decrypts later; the TB-3 edge and text; one TB-1 row (TLS to the API server is still classical: decisions 6 and 7 are not built, R-22); three TB-3 rows added, two rewritten; one TB-7 row; a hardening line; three assumptions; R-9 widened; R-20 to R-23 added. No new component, asset, identity, grant or boundary. |
+| 2026-12-04 | 0001 … 0020 | Twenty-fourth pass: ADR-0020 decisions 6 and 7 as built in roadmap 05 phase C. kube's rustls moves from `ring` to `aws-lc-rs`; one provider, `faubourg_api::tls::provider`, installed by both binaries before any client, offers only `X25519MLKEM768` and the 256-bit TLS 1.3 suites, so an API server without the hybrid exchange fails the handshake and there is no opt-out. Minimum Kubernetes 1.33. TB-1's recorded-session row rewritten from accepted to controlled; a TB-7 row for the C library now in both images; two hardening lines; the Kubernetes assumption; R-22 closed; R-24 added (two backends). The certificate chain and tokens stay classical (R-23). No new component, asset, identity, grant or boundary; the diagram is unchanged. |

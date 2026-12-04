@@ -64,8 +64,15 @@ how the existing channels meet it.
    rustls takes the `aws-lc-rs` feature in place of `ring`. Both binaries install, before any
    client is built, a rustls provider whose only key exchange group is `X25519MLKEM768`. An API
    server that does not offer it (one built with Go before 1.24, so Kubernetes before 1.33)
-   fails the handshake: the controller does not start, and a bootstrap Job fails before it
-   mints a token. There is no opt-out: faubourg and its API server are installed together.
+   fails the handshake: the controller cannot read the leader Lease, so it never leads and does nothing, and a
+   bootstrap Job fails before it mints a token. There is no opt-out: faubourg and its API
+   server are installed together.
+   - The provider is one function, `faubourg_api::tls::provider`, used by both binaries, with
+     its lists written out as the SSH offer is.
+   - Its cipher suites are the 256-bit TLS 1.3 ones only (`TLS13_AES_256_GCM_SHA384`,
+     `TLS13_CHACHA20_POLY1305_SHA256`). The group exists only in TLS 1.3, so a TLS 1.2 server
+     is refused as well.
+   - A provider installed by anything else first is refused at startup.
 7. **Two backends, for now.** russh keeps `ring` and its exact pin: it has the hybrid exchange
    already, and changing the SSH client's backend is a separate decision with its own tests.
    `aws-lc-rs` (C and assembly, built by `cc` in the release image, licences within the
@@ -97,9 +104,11 @@ how the existing channels meet it.
   not re-run by it, but its next bootstrap is held to the new offer.
 - An sshd configured with only AES-128 or AES-192 ciphers, or only finite-field key exchange,
   is refused in both modes.
-- Decisions 2 to 5 are implemented with this ADR. Decisions 6 and 7 are implemented in roadmap
-  05 phase C; until then TLS to the API server stays classical, and the threat model says so.
-- Once decision 6 lands, the minimum Kubernetes is 1.33, and both images carry `aws-lc`.
+- Decisions 2 to 5 were implemented with this ADR; decisions 6 and 7 on 2026-12-04 (roadmap 05
+  phase C).
+- The minimum Kubernetes is 1.33, and both images carry `aws-lc`.
+- The controller's and the bootstrap pod's TLS key exchange is a hybrid. The API server's
+  certificate chain and the tokens are still classical (decision 8).
 - `make bootstrap-test` covers a host limited to a classical exchange (refused, then accepted
   with the opt-out), a host limited to AES-128 (refused), and the negotiated exchange in the
   report.

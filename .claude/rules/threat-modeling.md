@@ -17,9 +17,13 @@
 2. Classify with STRIDE, per trust boundary, in the existing table format.
 3. Update the Mermaid trust-boundary diagram when components or boundaries change.
 4. **Bump the header stamp**: date *and* ADR range
-   (`Last full pass YYYY-MM-DD, against ADR-0001 … ADR-NNNN`). An unchanged stamp
+   (`**Last full pass:** YYYY-MM-DD, against ADR-0001 to ADR-NNNN`). An unchanged stamp
    means the pass did not happen. "No change" is a valid conclusion, but it is still
    a pass: bump the stamp and say so.
+   - **The header is replaced, never added to.** It is five fixed lines, as in mediatore:
+     Status, Created, Last full pass, Scope, History. The *Last full pass* line says what
+     the latest pass did and nothing about earlier ones. A pass is recorded as one row in
+     §10 Revision log; the rest is the file's git history.
 5. Never record a specific unremediated vulnerability here: this file is public.
    Findings go through GitHub private vulnerability reporting (see `SECURITY.md`).
 6. No real infrastructure identifiers (`rules/no-real-infrastructure.md`).
