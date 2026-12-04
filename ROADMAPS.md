@@ -14,6 +14,7 @@ changes a roadmap item's state.
 | 02 | Zone health and cordon | ✅ done | [02-zone-health-and-cordon.md](.github/community/02-zone-health-and-cordon.md) |
 | 03 | Host drain through banlieue VM moves (ADR-0017, banlieue ADR-0127) | 🔶 in progress | [03-host-drain-and-vm-moves.md](.github/community/03-host-drain-and-vm-moves.md) |
 | 04 | Provider-agnostic zones: Cloud Hypervisor, Firecracker, libvirt (ADR-0018) | 🔶 in progress | [04-provider-agnostic-zones.md](.github/community/04-provider-agnostic-zones.md) |
+| 05 | Post-quantum cryptography: hybrid ML-KEM key exchange required, signature exceptions recorded | ⛔ not started | [05-post-quantum-cryptography.md](.github/community/05-post-quantum-cryptography.md) |
 
 Statuses: ✅ done · 🔶 in progress · ⛔ not started · 📄 reference doc.
 ADRs are separate and live in [`docs/adr/`](docs/adr/).
