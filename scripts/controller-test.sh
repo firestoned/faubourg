@@ -219,6 +219,27 @@ echo "--- changed inputs replace the Job"
 kubectl patch host hv01 --type=merge -p "{\"spec\": {\"address\": \"$ADDR1B\"}}" >/dev/null
 eventually "the stale Job goes and a new one comes" 60 jobs_are hv01 "job.batch/bootstrap-hv01-g3 "
 
+echo "--- a classical key exchange is asked for only by the Host that allows it (ADR-0020)"
+kex_is() { # job, value: FAUBOURG_KEY_EXCHANGE in the Job is that value ("" when absent)
+  kubectl -n "$CREDS" get job "$1" -o json | jq -e --arg v "$2" '
+    (.spec.template.spec.containers[0].env // [] | map(select(.name == "FAUBOURG_KEY_EXCHANGE"))[0].value // "") == $v' >/dev/null
+}
+weak_kex() { # host: it carries WeakKeyExchange=True, ClassicalAllowed
+  kubectl get host "$1" -o json | jq -e '.status.conditions // []
+    | any(.type == "WeakKeyExchange" and .status == "True" and .reason == "ClassicalAllowed")' >/dev/null
+}
+eventually "by default the Job does not name a key exchange" 5 kex_is bootstrap-hv01-g3 ""
+never "and the Host is not flagged" 3 weak_kex hv01
+if kubectl patch host hv01 --type=merge -p '{"spec": {"ssh": {"keyExchange": "Curve25519"}}}' >/dev/null 2>&1; then
+  fail "the CRD refuses an unknown key exchange" "it was accepted"
+else
+  pass "the CRD refuses an unknown key exchange"
+fi
+kubectl patch host hv01 --type=merge -p '{"spec": {"ssh": {"keyExchange": "Classical"}}}' >/dev/null
+eventually "allowing it is a changed input: a new Job" 60 jobs_are hv01 "job.batch/bootstrap-hv01-g4 "
+eventually "which is admitted asking for Classical" 5 kex_is bootstrap-hv01-g4 Classical
+eventually "and the Host says so: WeakKeyExchange" 30 weak_kex hv01
+
 echo "--- a bootstrapped Host switched to None keeps a valid Provider (ADR-0011, amended)"
 SPEC_MANAGER=faubourg.firestoned.io/host-provider-spec
 LABEL_MANAGER=faubourg.firestoned.io/host-controller
@@ -628,7 +649,7 @@ fi
 
 echo "--- deleting a Host deletes its Job"
 kubectl delete host hv01 --wait=true >/dev/null
-eventually "the Job is garbage collected" 60 bash -c "! kubectl -n $CREDS get job bootstrap-hv01-g3"
+eventually "the Job is garbage collected" 60 bash -c "! kubectl -n $CREDS get job bootstrap-hv01-g4"
 if kubectl -n "$BANLIEUE" get provider hv01 >/dev/null 2>&1; then pass "the Provider is kept"
 else fail "the Provider" "was deleted with its Host"; fi
 

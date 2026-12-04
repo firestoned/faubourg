@@ -10,9 +10,10 @@ item.
 
 **Status: in progress.** Audit done 2026-12-03 against v0.1.8 (ADR-0001 … ADR-0019). ADR-0020
 Accepted 2026-12-03; phase A done, phase B (SSH) done but for its live run, phase C (TLS to the
-Kubernetes API) done 2026-12-04, phase D's accepted risks written. Phase E (what faubourg only
-configures or depends on) is next. The audit table below is the state before ADR-0020: rows 1
-and 2 are closed by phase B, row 5 by phase C.
+Kubernetes API) done 2026-12-04, phase D's accepted risks written, phase E measured 2026-12-04 and
+recorded (ADR-0020 decision 9). Left: the live run of phase B and the release recheck. The
+audit table below is the state before ADR-0020: rows 1 and 2 are closed by phase B, row 5 by
+phase C, and rows 8 to 10 are answered under phase E.
 
 ## Audit: where faubourg stands (2026-12-03)
 
@@ -86,8 +87,8 @@ can ship today.
 - [x] Docs: `docs/guides/preparing-a-host.md` and `docs/guides/ssh-credentials.md` state the
       minimum OpenSSH; `test/sshd/Containerfile`'s Alpine base already has it
 - [ ] Live: one host bootstrapped with the exchange required
-- [ ] `controller-test` or `e2e-test`: a Host with `keyExchange: Classical` on kind, its Job's
-      environment and its condition (unit-tested today)
+- [x] `controller-test`: a Host with `keyExchange: Classical` on kind, its admitted Job's
+      environment and its condition; an unknown value refused by the CRD
 
 ### C. TLS to the Kubernetes API (row 5)
 
@@ -105,7 +106,7 @@ can ship today.
       passing run is the check that the handshake used it
 - [x] Docs: the minimum Kubernetes version in `docs/guides/installing.md`
 
-### D. Signatures: the exception register (rows 3, 4, 6, 7, 11)
+### D. The exception register (signatures: rows 3, 4, 6, 7, 11; links faubourg does not open: rows 8, 9, 10)
 
 Nothing to implement until an upstream ships. Each row becomes an accepted risk in
 `docs/security/threat-model.md` §8 with its *Revisit when*:
@@ -115,6 +116,9 @@ Nothing to implement until an upstream ships. Each row becomes an accepted risk 
 | 3, 4 | Ed25519 and ECDSA SSH user and host keys, SSH certificates | OpenSSH has no post-quantum signature key type; russh follows OpenSSH | an OpenSSH release ships one and russh implements it |
 | 6, 7 | X.509 chains for the API server and the provider CA; ServiceAccount token signatures | Kubernetes issues no ML-DSA certificates or tokens | a Kubernetes release issues them and the rustls backend in use verifies them |
 | 11 | Cosign keyless signatures, Fulcio, Rekor, GitHub attestations | Sigstore's public instance and GitHub sign with ECDSA | Sigstore's public instance offers a post-quantum or hybrid signature |
+| 8 | Key exchange of the host provider's connection to the API server: hybrid preferred, classical fallback | banlieue decides; before v0.7.1 it is classical | banlieue can require the group, or faubourg's supported banlieue floor reaches v0.7.1 |
+| 9 | Classical key exchange to libvirtd | Debian 13's GnuTLS has no ML-KEM group | a supported distribution ships a GnuTLS with it |
+| 10 | Key exchange of the install script's download: hybrid offered, not required | `github.com` refuses a hybrid-only offer | `github.com` accepts `X25519MLKEM768` |
 
 - [x] The accepted risks written (threat model R-21 and R-23), with R-20 for the opt-out and
       R-22 for TLS until phase C
@@ -122,25 +126,38 @@ Nothing to implement until an upstream ships. Each row becomes an accepted risk 
 
 ### E. What faubourg configures or depends on (rows 8, 9, 10)
 
-- [ ] Verify row 8 (banlieue's host provider to the API server) and raise it with banlieue if
-      classical
-- [ ] Verify row 9 on a live libvirt host; if both ends can do a hybrid group, set
-      `tls_priority` in `examples/host/install-libvirt.sh`, with `host-scripts-test` covering it
-- [ ] Verify row 10; if the supported hosts' curl can require a hybrid group, the example
-      script does (`--curves`), and `--tlsv1.3` replaces `--tlsv1.2`
+- [x] Row 8 (banlieue's host provider to the API server): **hybrid preferred, from banlieue
+      v0.7.1.** Its one rustls provider is `aws-lc-rs` with `X25519MLKEM768` first and a
+      classical fallback (banlieue ADR-0170; read in its source, not measured on a host).
+      Against an API server faubourg accepts, that is the hybrid. Nothing to raise
+- [x] Row 9 (libvirtd on 16514): **classical, blocked by the host's GnuTLS.** Measured on a
+      Debian 13 host: GnuTLS 3.8.9 lists no ML-KEM group, and libvirtd closes a handshake that
+      offers only `X25519MLKEM768`. No `tls_priority` would change that, so the example script
+      is unchanged
+- [x] Row 10 (the install script's curl): **hybrid when the server has it, not required.**
+      Debian 13's curl (8.14 on OpenSSL 3.5) offers it by default. Measured: GitHub's release
+      asset hosts negotiate it, and `github.com` itself refuses a hybrid-only offer, so
+      `--curves X25519MLKEM768` would break the documented download. The binary is public and
+      pinned by SHA-256. The script is unchanged
+- [x] The three recorded: ADR-0020 decision 9, threat model R-25
+- [ ] Row 9 again when a supported distribution's GnuTLS has the group: then `tls_priority`
+      in `examples/host/install-libvirt.sh`, with `host-scripts-test` covering it
+- [ ] Row 10 again when `github.com` accepts the hybrid: then `--curves` and `--tlsv1.3` in
+      the example script
 
 ### F. Keeping it true
 
 - [x] A check in `make check` that fails when a classical-only algorithm name appears in the
       offered lists: the unit tests of B and C are that check
-- [ ] Dependabot: russh, rustls and the crypto backend in one reviewed group, with this
-      roadmap's inventory rechecked in the same pull request
+- [x] Dependabot: russh, rustls and both crypto backends in one reviewed group
+      (`.github/dependabot.yml`), with this roadmap's inventory rechecked in the same pull
+      request
 - [x] Threat-model full pass for ADR-0020 decisions 1 to 5 and 8 (twenty-third pass,
       2026-12-03)
 - [x] Threat-model full pass for decisions 6 and 7 (twenty-fourth pass, 2026-12-04): TB-1,
       TB-7, §7 hardening, R-22 closed, R-24 added
 - [x] README status table row
-- [ ] This board row to done, once phase E and the live run are
+- [ ] This board row to done, once the live run is
 
 ## Out of scope
 

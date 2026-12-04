@@ -32,16 +32,18 @@ updates:
       # Declared first: a dependency joins the first group that matches it.
       kube-ecosystem:
         patterns: ["kube", "kube-*", "k8s-openapi"]
-      # The bootstrap image's SSH client decides how a host key is checked and a
-      # credential is used (ADR-0010): its bumps are reviewed on their own.
-      russh:
-        patterns: ["russh", "russh-*", "ssh-key"]
+      # Everything that negotiates a key exchange or implements one: the SSH client, which
+      # also decides how a host key is checked and a credential is used (ADR-0010), rustls,
+      # and both crypto backends (ADR-0020). Reviewed in one PR, on their own, with roadmap
+      # 05's inventory rechecked: `make check` fails if a bump widens what faubourg offers.
+      crypto:
+        patterns: ["russh", "russh-*", "ssh-key", "rustls", "rustls-*", "hyper-rustls", "aws-lc-*", "ring", "ml-kem"]
       # Everything else in one PR. Majors are included deliberately: cargo
       # treats a 0.x -> 0.y bump as major, so a minor/patch-only group would
       # leave most pre-1.0 crates as individual PRs.
       cargo:
         patterns: ["*"]
-        exclude-patterns: ["kube", "kube-*", "k8s-openapi", "russh", "russh-*", "ssh-key"]
+        exclude-patterns: ["kube", "kube-*", "k8s-openapi", "russh", "russh-*", "ssh-key", "rustls", "rustls-*", "hyper-rustls", "aws-lc-*", "ring", "ml-kem"]
 
   # Base images, pinned by digest: the controller and bootstrap images, and the test sshd host.
   - package-ecosystem: "docker"
