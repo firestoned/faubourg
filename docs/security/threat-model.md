@@ -6,7 +6,7 @@ SPDX-License-Identifier: Apache-2.0
 
 **Status:** living document, never finished: it is walked in full after every implemented decision.  
 **Created:** 2026-11-07  
-**Last full pass:** 2026-12-04, against [ADR-0001](../adr/0001-record-architecture-decisions.md) to [ADR-0020](../adr/0020-post-quantum-key-exchange.md); decisions 6 and 7 of [post-quantum key exchange](../adr/0020-post-quantum-key-exchange.md) are built: TLS to the Kubernetes API offers only the hybrid `X25519MLKEM768` exchange and 256-bit TLS 1.3 suites, on `aws-lc-rs`, and an API server without it fails the handshake. The certificate chain and the tokens stay classical (R-23). R-22 closed, R-24 added.  
+**Last full pass:** 2026-12-04, against [ADR-0001](../adr/0001-record-architecture-decisions.md) to [ADR-0020](../adr/0020-post-quantum-key-exchange.md); decision 9 of [post-quantum key exchange](../adr/0020-post-quantum-key-exchange.md), added by amendment: the three links that carry faubourg's work but that it does not open (the host provider to the API server, banlieue to libvirtd, the install script's download) were measured and cannot be held to a hybrid exchange, so they are recorded as R-25, with one TB-4 row, one TB-8 row and a note on TB-5. No code, component, asset, identity, grant or boundary changed.  
 **Scope:** what is built; a proposed or rejected decision is not modeled, and a section says where part of one is not built.  
 **History:** one row per pass in [§10](#10-revision-log); the detail of each is in this file's git history.
 
@@ -128,7 +128,8 @@ flowchart LR
 - **TB-3** Job → host sshd (placement and run), on the hybrid ML-KEM key exchange unless the
   Host opts out (ADR-0020).
 - **TB-4** install script → artifact repository (curl).
-- **TB-5** banlieue provider → Kubernetes API (banlieue's boundary; see its threat model).
+- **TB-5** banlieue provider → Kubernetes API (banlieue's boundary; see its threat model). Its
+  key exchange is banlieue's choice: hybrid preferred from v0.7.1 (R-25).
 - **TB-6** bootstrap pod → Kubernetes API: TokenRequest for the host's provider (ADR-0011).
 - **TB-7** this repository's CI → the registry and the release → the operator's cluster: how an
   image and the install file come to be trusted (ADR-0012).
@@ -253,6 +254,7 @@ flowchart LR
 | The installed binary keeps its archive's owner, so a non-root user could replace what root runs | E | The script `chown`s it to `0:0` and `0755` before moving it into the root-owned `/opt/faubourg/bin`, and banlieue's installer writes `/usr/local/bin/banlieue` as `root:root` (`install.sh`; seen live: banlieue's tarball carries UID 1001). A link or a missing file in the archive is refused. |
 | Downgrade to plain HTTP | T, I | `curl --proto '=https' --tlsv1.2`. |
 | Internal CA not trusted | D | `CA_BUNDLE` setting. |
+| A recorded download is decrypted later by a quantum computer | I | Nothing secret crosses: a public binary, whose integrity is the SHA-256 pin above and not the channel. The host's curl takes the hybrid exchange where the server offers it; the script does not require it, because `github.com` refuses a hybrid-only offer (ADR-0020 decision 9). Accepted, R-25. |
 
 ### TB-6: bootstrap pod → Kubernetes API (provider tokens)
 
@@ -288,6 +290,7 @@ flowchart LR
 | libvirtd also answers in clear on 16509 | I, T | The example script disables `libvirtd-tcp.socket` and enables only the TLS socket (`install-libvirt.sh`; R-17). |
 | A-16 leaks, giving its holder every host of the zone | I, E | faubourg never reads it and holds no grant on Secrets anywhere (`deploy/rbac/controller.yaml`; `vap-test`); only banlieue's libvirt workload reads it, by name. One credential per zone bounds a leak to that zone (R-16). |
 | A-17 leaks from a host | S | Per host and outside faubourg: the script only checks it is in place and makes the key `root:root 0600`. |
+| A recorded session between banlieue's provider and libvirtd is decrypted later by a quantum computer | I | Not prevented: the example script sets no `tls_priority` because the host's GnuTLS has no ML-KEM group to require (measured on Debian 13; ADR-0020 decision 9). Accepted, R-25. |
 
 ## 7. Hardening that exists today
 
@@ -341,7 +344,8 @@ flowchart LR
   and `cargo deny` refuses any git source or other registry (`deny.toml`, `[sources]`); the one
   non-code license, CDLA-Permissive-2.0, is allowed for `webpki-root-certs` only. russh is
   pinned exactly with the `ring` backend and no RSA, so `rsa` (open timing advisory) is not in
-  the tree; `aws-lc-rs` is, for TLS only (ADR-0020 decision 7), and `ring` only under russh; Dependabot reviews russh bumps in their own group, and the
+  the tree; `aws-lc-rs` is, for TLS only (ADR-0020 decision 7), and `ring` only under russh; Dependabot proposes russh, rustls and the crypto
+  backends in one group of their own (`.github/dependabot.yml`), and the
   Containerfiles' base images are pinned by digest. CI
   (`.github/workflows/build.yaml`) verifies commit signatures and DCO sign-off, runs
   cargo-audit and cargo-deny, and refuses real infrastructure identifiers; every third-party
@@ -375,6 +379,7 @@ flowchart LR
 | R-22 | Closed 2026-12-04: TLS from the controller and the bootstrap pod to the Kubernetes API offers only the hybrid `X25519MLKEM768` exchange (`crates/faubourg-api/src/tls.rs`; ADR-0020 decision 6), unit-tested for the refusal and run on kind by `make integration`. | n/a |
 | R-23 | Every signature faubourg relies on outside SSH is classical: the X.509 chains of the API server and of the provider CA (ADR-0016), ServiceAccount tokens, a libvirt zone's certificates (A-16, A-17), and Cosign's keyless signatures with GitHub's attestations (ADR-0012). None has a post-quantum form faubourg can adopt. Content faubourg pins is pinned by SHA-256, which a quantum computer does not break. | Kubernetes issues ML-DSA certificates and tokens; Sigstore's public instance offers a post-quantum or hybrid signature. Rechecked at every release (roadmap 05, phase D). |
 | R-24 | Two crypto backends are in the tree: `ring` under russh and `aws-lc-rs` (C and assembly) under rustls (ADR-0020 decision 7). Two libraries to track for advisories, and a memory-safety fault in the C one would sit in both binaries, which hold the bootstrap credentials or the controller's grants. Mitigated: pinned by `Cargo.lock`, built from source, audited on every pull request. | russh is proven on `aws-lc-rs`, or rustls ships `X25519MLKEM768` on a Rust backend; either leaves one. |
+| R-25 | Three links carry faubourg's work without a required post-quantum key exchange, because faubourg does not open them (ADR-0020 decision 9). The host provider to the API server prefers the hybrid from banlieue v0.7.1 and is classical before it. banlieue to a libvirt host's libvirtd is classical: the host's GnuTLS has no ML-KEM group. The install script's download gets the hybrid only where the server has it. A recording of the first two could be decrypted later; the third carries a public binary pinned by SHA-256. | banlieue can require the group; a supported distribution's GnuTLS has it (then `tls_priority` in the example script); `github.com` accepts a hybrid-only offer (then `--curves` in the example script). |
 | R-6 | Whoever administers the admission policy, its binding or A-8 (cluster-admin) can switch the protection off. | Never: that role is the root of trust for the cluster. |
 
 ## 9. Assumptions and out of scope
@@ -442,3 +447,4 @@ flowchart LR
 | 2026-12-01 | 0001 … 0019 | Twenty-second pass: ADR-0019 (Accepted; ADR-0006 decision 4 and ADR-0010 decision 6 amended). The placement key is revoked after a successful run, not after placement; a refused placement credential is exit 68, `PlacementRefused`, failing the Job at once and halting a rollout. A-1 widened (the key across a failed run), two TB-3 rows rewritten (the standing key, the fail-fast codes), one TB-3 row added (a revoked host takes no new script), R-19 added. No new component, identity, grant or boundary; diagram unchanged. |
 | 2026-12-03 | 0001 … 0020 | Twenty-third pass: ADR-0020 (Accepted; ADR-0006, ADR-0010 and ADR-0012 amended), decisions 1 to 5 and 8 as built in roadmap 05 phases A and B. The bootstrap's SSH offer is written out: `mlkem768x25519-sha256` only, 256-bit ciphers; a host that shares none is exit 69, `KeyExchangeRefused`, failing the Job at once; `spec.ssh.keyExchange: Classical` adds Curve25519 and sets `WeakKeyExchange`; the negotiated exchange is logged and reported. The network attacker widened to one who records now and decrypts later; the TB-3 edge and text; one TB-1 row (TLS to the API server is still classical: decisions 6 and 7 are not built, R-22); three TB-3 rows added, two rewritten; one TB-7 row; a hardening line; three assumptions; R-9 widened; R-20 to R-23 added. No new component, asset, identity, grant or boundary. |
 | 2026-12-04 | 0001 … 0020 | Twenty-fourth pass: ADR-0020 decisions 6 and 7 as built in roadmap 05 phase C. kube's rustls moves from `ring` to `aws-lc-rs`; one provider, `faubourg_api::tls::provider`, installed by both binaries before any client, offers only `X25519MLKEM768` and the 256-bit TLS 1.3 suites, so an API server without the hybrid exchange fails the handshake and there is no opt-out. Minimum Kubernetes 1.33. TB-1's recorded-session row rewritten from accepted to controlled; a TB-7 row for the C library now in both images; two hardening lines; the Kubernetes assumption; R-22 closed; R-24 added (two backends). The certificate chain and tokens stay classical (R-23). No new component, asset, identity, grant or boundary; the diagram is unchanged. |
+| 2026-12-04 | 0001 … 0020 | Twenty-fifth pass: ADR-0020 amended with decision 9 (roadmap 05 phase E). The links faubourg configures or depends on but does not open were measured: the host provider's connection to the API server (hybrid preferred from banlieue v0.7.1), banlieue to libvirtd (classical: no ML-KEM group in Debian 13's GnuTLS), the install script's download (`github.com` refuses a hybrid-only offer). None can be required; R-25 added, one TB-4 row, one TB-8 row, a note on TB-5. A kind case for `keyExchange: Classical` joined `controller-test`, and Dependabot groups russh, rustls and both backends. No code, component, asset, identity, grant or boundary changed. |

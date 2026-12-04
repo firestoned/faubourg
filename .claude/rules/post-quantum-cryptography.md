@@ -6,7 +6,8 @@
 >
 > faubourg is **not** all there yet. ADR-0020 decides how the existing channels meet this rule:
 > SSH to hosts and TLS to the Kubernetes API require a hybrid ML-KEM exchange; signatures are
-> recorded exceptions; what faubourg only configures or depends on is not verified yet. The inventory and the remaining work are
+> recorded exceptions, and so are the three links faubourg configures or depends on but does
+> not open (decision 9). The inventory and the remaining work are
 > [roadmap 05](../../.github/community/05-post-quantum-cryptography.md). This rule governs new
 > work; it does not claim the existing code complies.
 

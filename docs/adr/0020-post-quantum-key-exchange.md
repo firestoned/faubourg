@@ -113,3 +113,31 @@ how the existing channels meet it.
   with the opt-out), a host limited to AES-128 (refused), and the negotiated exchange in the
   report.
 - ADR-0006, ADR-0010 and ADR-0012 gain amendment notes.
+
+---
+
+*Amended 2026-12-04, after roadmap 05 phase E measured the links faubourg configures or
+depends on but does not open:*
+
+9. **Links faubourg does not open are recorded, not required.** Decisions 1 to 7 bind the
+   connections faubourg's own binaries make. Three others carry faubourg's work, and none can
+   be held to a hybrid exchange today:
+   - **The host provider to the Kubernetes API**, from the kubeconfig the bootstrap writes
+     (ADR-0011). banlieue's client decides. From banlieue v0.7.1 it offers `X25519MLKEM768`
+     first and falls back to a classical group (banlieue ADR-0170, read in its source, not
+     measured on a host); against the API server decision 6 already requires, that negotiates
+     the hybrid. An older banlieue is classical. faubourg does not choose the banlieue a host
+     runs: the install script's pin does.
+   - **banlieue's libvirt provider to libvirtd** (ADR-0018). The example script configures
+     the server and sets no `tls_priority`, because there is nothing to set: on Debian 13,
+     libvirtd's GnuTLS (3.8.9) has no ML-KEM group and closes a hybrid-only handshake
+     (measured). The exchange is classical until the host's GnuTLS has the group.
+   - **The install script's download** (`examples/host/install.sh`). Debian 13's curl offers
+     the hybrid by default and gets it where the server has it. The script does not require
+     it: `github.com`, where a release download starts, refuses a hybrid-only offer
+     (measured), and what crosses is a public binary whose integrity is its SHA-256 pin, not
+     the channel.
+
+   Each is an accepted risk in the threat model with its *Revisit when*. None is a fallback
+   faubourg chose inside its own client, so decision 3 and the rule's fail-closed requirement
+   are unchanged.
