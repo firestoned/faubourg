@@ -11,9 +11,9 @@ item.
 **Status: in progress.** Audit done 2026-12-03 against v0.1.8 (ADR-0001 … ADR-0019). ADR-0020
 Accepted 2026-12-03; phase A done, phase B (SSH) done but for its live run, phase C (TLS to the
 Kubernetes API) done 2026-12-04, phase D's accepted risks written, phase E measured 2026-12-04 and
-recorded (ADR-0020 decision 9). Left: the live run of phase B and the release recheck. The
-audit table below is the state before ADR-0020: rows 1 and 2 are closed by phase B, row 5 by
-phase C, and rows 8 to 10 are answered under phase E.
+recorded (ADR-0020 decision 9), the release recheck written 2026-12-05. Left: the live run of
+phase B. The audit table below is the state before ADR-0020: rows 1 and 2 are closed by phase
+B, row 5 by phase C, and rows 8 to 10 are answered under phase E.
 
 ## Audit: where faubourg stands (2026-12-03)
 
@@ -122,7 +122,8 @@ Nothing to implement until an upstream ships. Each row becomes an accepted risk 
 
 - [x] The accepted risks written (threat model R-21 and R-23), with R-20 for the opt-out and
       R-22 for TLS until phase C
-- [ ] A recheck of this table at every release: a line in the release checklist
+- [x] A recheck of this table at every release: step 3 of *Releasing* in
+      `docs/development.md`, with what to look at for each row
 
 ### E. What faubourg configures or depends on (rows 8, 9, 10)
 
