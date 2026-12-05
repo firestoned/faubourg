@@ -40,7 +40,7 @@ Check the install file's signature: it was signed by this repository's release w
 that release tag.
 
 ```sh
-VERSION=v0.1.8
+VERSION=v0.1.9
 gh release download "$VERSION" -R firestoned/faubourg -p "faubourg-$VERSION.yaml*"
 cosign verify-blob "faubourg-$VERSION.yaml" \
   --bundle "faubourg-$VERSION.yaml.bundle" \
@@ -161,6 +161,27 @@ a time and a new pod waits for the Lease.
       upgrading: `kubectl get hosts -o custom-columns=NAME:.metadata.name,ADDRESS:.spec.address`.
     - **banlieue versions:** draining a host needs banlieue v0.5.7 or later (older reports
       `MovesUnsupported` and only cordons), and libvirt zones need v0.6.0 or later.
+
+!!! warning "Upgrading from v0.1.8 or earlier"
+
+    - **Kubernetes 1.33 or later is now required.** The controller and the bootstrap pod offer
+      the API server only the hybrid post-quantum key exchange `X25519MLKEM768`
+      ([ADR-0020](../adr/0020-post-quantum-key-exchange.md)). Against an older API server the
+      new controller cannot read its Lease and never starts work: it fails closed, and nothing
+      on the hosts changes. Check before upgrading: `kubectl version`.
+    - **A host's next bootstrap needs OpenSSH 9.9 or later** on the host. The bootstrap accepts
+      only the hybrid exchange `mlkem768x25519-sha256`; an older sshd is refused before anything
+      is authenticated, and the Host is `Failed` with reason `KeyExchangeRefused`. Check on a
+      host: `ssh -Q kex | grep mlkem768x25519-sha256`. For a host that cannot be upgraded, set
+      `spec.ssh.keyExchange: Classical`: it bootstraps over Curve25519 and carries a
+      `WeakKeyExchange` condition ([SSH credentials](ssh-credentials.md)).
+    - **Upgrading runs nothing on a host.** The image is not one of a Host's bootstrap inputs,
+      so a bootstrapped host is first held to the new exchange the next time its install runs:
+      a new script pin, or a changed `address` or `ssh`.
+    - **New in the file:** the `Host` fields `ssh.keyExchange` and `bootstrap.moveListen`
+      ([ADR-0021](../adr/0021-a-host-opts-in-to-moves.md)). Setting `moveListen` re-runs that
+      host's install, and needs an install script that knows the version 2 credential bundle
+      and banlieue v0.7.2 or later on the host ([concepts](../concepts.md)).
 
 Upgrading to a release with [ADR-0013](../adr/0013-script-content-pinned-and-rolled-out.md)
 (v0.1.2) changes every Host's bootstrap inputs once, so each bootstrapped host re-runs its install

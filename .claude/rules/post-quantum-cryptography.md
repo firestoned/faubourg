@@ -21,7 +21,8 @@
    exposed to that.
 2. **Signatures and authentication are post-quantum where the protocol has one.** ML-DSA
    (FIPS 204) or SLH-DSA (FIPS 205), alone or hybrid. Where the protocol or the peer has none
-   yet (OpenSSH user and host keys, the X.509 chains Kubernetes issues, Sigstore), the
+   yet (SSH user and host keys until russh has OpenSSH 10.6's hybrid, the X.509 chains
+   Kubernetes issues, Sigstore), the
    classical algorithm stays only as a row in roadmap 05's exception register and an entry in
    the threat model's accepted risks, each with the upstream blocker and a *Revisit when*.
 3. **Symmetric strength is 256-bit.** AES-256 or ChaCha20-Poly1305 for encryption; SHA-256 or

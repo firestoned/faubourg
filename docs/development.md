@@ -103,9 +103,10 @@ with both digests and attaches it with its signature. Before publishing one:
     | 8 | the lowest banlieue release faubourg supports, and whether banlieue can require the group |
     | 9 | on a supported distribution: `gnutls-cli --list \| grep -i mlkem` |
     | 10 | `openssl s_client -groups X25519MLKEM768 -connect github.com:443 </dev/null` (OpenSSL 3.5 or later): a completed handshake means the example script can require the group |
+    | 14 | during a move, the ServerHello on the zone's move port still selects only `X25519MLKEM768` on TLS 1.3; and whether banlieue's TLS stack can sign with ML-DSA |
 
     A row whose answer changed becomes an item in roadmap 05 before the release, and its
-    accepted risk in the [threat model](security/threat-model.md) (R-21, R-23, R-25) is
+    accepted risk in the [threat model](security/threat-model.md) (R-21, R-23, R-25, R-26) is
     updated in the same change. A row that did not change needs nothing written.
 
 ## Commits

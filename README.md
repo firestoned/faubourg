@@ -66,7 +66,7 @@ More in [`examples/`](examples/) and the [concepts page](docs/concepts.md).
 
 ## Status
 
-Pre-1.0. Released (v0.1.8). Run live: a Cloud Hypervisor host adopted and then bootstrapped
+Pre-1.0. Released (v0.1.9). Run live: a Cloud Hypervisor host adopted and then bootstrapped
 from nothing, and on libvirt, one host adopted and another bootstrapped from nothing. Every control in the [threat model](docs/security/threat-model.md)
 exists; read its accepted risks before deploying, and expect the API to change before 1.0.
 

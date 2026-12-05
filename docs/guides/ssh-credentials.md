@@ -99,7 +99,9 @@ host.
 
 Each run logs the exchange and cipher it negotiated, and the bootstrap pod's termination
 message carries `keyExchange` beside `hostKey`. The keys themselves (the host's and the
-credential's) are still Ed25519 or ECDSA: OpenSSH has no post-quantum signature type yet.
+credential's) are still Ed25519 or ECDSA. OpenSSH 10.6 added a hybrid post-quantum key type
+(`ssh-mldsa44-ed25519`), but the bootstrap's SSH library does not implement it yet, so such a
+key is not accepted.
 
 ## Revoking the placement key
 

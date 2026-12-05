@@ -141,3 +141,8 @@ depends on but does not open:*
    Each is an accepted risk in the threat model with its *Revisit when*. None is a fallback
    faubourg chose inside its own client, so decision 3 and the rule's fail-closed requirement
    are unchanged.
+
+*Noted 2026-12-05, at the release recheck for v0.1.9:* OpenSSH 10.6 enables a hybrid
+post-quantum signature key type, `ssh-mldsa44-ed25519`. russh does not implement it, so
+decision 8 stands for SSH keys with russh as the only blocker; accepting such a key is a new
+decision, for when russh has it (roadmap 05, phase D).
