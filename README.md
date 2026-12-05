@@ -43,8 +43,9 @@ failure domains. faubourg adds what banlieue has no object for
 
 v1 zones use **local storage only**: no shared disks, no fencing
 ([ADR-0004](docs/adr/0004-v1-local-storage-only.md)). Draining a host by moving its VMs to
-another host of the zone, done by banlieue, is built on faubourg's side and waits for banlieue's mover
-([ADR-0017](docs/adr/0017-host-drain-moves-vms-through-banlieue.md), [roadmap 03](.github/community/03-host-drain-and-vm-moves.md)).
+another host of the zone, done by banlieue, works from banlieue v0.7.2 for VMs without a vTPM; a
+Host opts in to moves with `bootstrap.moveListen`
+([ADR-0017](docs/adr/0017-host-drain-moves-vms-through-banlieue.md), [ADR-0021](docs/adr/0021-a-host-opts-in-to-moves.md), [roadmap 03](.github/community/03-host-drain-and-vm-moves.md)).
 
 ```yaml
 apiVersion: faubourg.firestoned.io/v1alpha1
@@ -80,7 +81,7 @@ exists; read its accepted risks before deploying, and expect the API to change b
 | [Signed images and the install file](docs/guides/installing.md) ([ADR-0012](docs/adr/0012-images-signed-and-published-by-digest.md)) | implemented; released since v0.1.0, each release signed and verifiable |
 | A run against a real hypervisor | done: one host adopted, then bootstrapped from nothing ([roadmap 01](.github/community/01-host-controller-and-bootstrap.md)) |
 | Zone controller ([ADR-0015](docs/adr/0015-zone-controller.md)) and cordon | implemented: zone health, and a cordon banlieue enforces (banlieue v0.5.3 and later), tested on kind ([roadmap 02](.github/community/02-zone-health-and-cordon.md)) |
-| Host drain through banlieue VM moves ([ADR-0017](docs/adr/0017-host-drain-moves-vms-through-banlieue.md)) | implemented on faubourg's side, tested on kind: `maintenance: Drain` cordons the host and asks banlieue to move its VMs one at a time, reporting `Drained`; a zone reports `HostsMatch`; member Providers carry `banlieue.io/zone`. Moves happen once banlieue's mover ships (its ADR-0127 Stage 1) ([roadmap 03](.github/community/03-host-drain-and-vm-moves.md)) |
+| Host drain through banlieue VM moves ([ADR-0017](docs/adr/0017-host-drain-moves-vms-through-banlieue.md), [ADR-0021](docs/adr/0021-a-host-opts-in-to-moves.md)) | done, verified live with banlieue v0.7.2: `maintenance: Drain` cordons the host and asks banlieue to move its VMs one at a time, reporting `Drained`; a zone reports `HostsMatch`; member Providers carry `banlieue.io/zone`; a Host opts in to moves with `bootstrap.moveListen`. VMs with a vTPM move from banlieue's Stage 2 ([roadmap 03](.github/community/03-host-drain-and-vm-moves.md)) |
 | Provider-agnostic zones ([ADR-0018](docs/adr/0018-a-zone-names-its-provider-class.md)) | implemented for Cloud Hypervisor and libvirt, tested on kind: a zone names its ProviderClass; libvirt Providers get the zone's `faubourg-` client credential, bounded by an admission policy; a libvirt bootstrap mints nothing; health from `ProviderReachable`. libvirt zones need banlieue v0.6.0 or later (banlieue ADR-0157: the controller may `reference`, never read, the zone's credential); an older banlieue refuses the write and the Host reports `ProviderApplyRefused`. Run live on banlieue v0.6.1: a libvirt host adopted, another bootstrapped from nothing. Firecracker waits for banlieue ([roadmap 04](.github/community/04-provider-agnostic-zones.md)) |
 | Post-quantum key exchange ([ADR-0020](docs/adr/0020-post-quantum-key-exchange.md)) | SSH to hosts: implemented, tested against OpenSSH (`make bootstrap-test`): hybrid ML-KEM required, a host without it refused as `KeyExchangeRefused`, `ssh.keyExchange: Classical` as a flagged opt-out. TLS to the Kubernetes API: implemented, tested on kind (`make integration`): `X25519MLKEM768` required, so Kubernetes 1.33 or later. Signatures stay classical until OpenSSH, Kubernetes and Sigstore offer otherwise ([roadmap 05](.github/community/05-post-quantum-cryptography.md)) |
 | CI and docs site | [build](.github/workflows/build.yaml), [CALM](.github/workflows/calm.yaml), [docs](.github/workflows/docs.yaml), [CodeQL](.github/workflows/codeql.yaml), [SAST](.github/workflows/sast.yaml), [Scorecard](.github/workflows/scorecard.yaml) |

@@ -26,6 +26,13 @@ pub const REASON_INVALID_PORT: &str = "InvalidPort";
 pub const REASON_INVALID_KEY: &str = "InvalidKey";
 /// Condition reason when the placement and run credentials are the same Secret.
 pub const REASON_SHARED_CREDENTIAL: &str = "SharedCredential";
+/// Condition reason for a `bootstrap.moveListen` that is not an IP address and a port of 1024
+/// or above (ADR-0021).
+pub const REASON_INVALID_MOVE_LISTEN: &str = "InvalidMoveListen";
+
+/// The lowest port a move listener may use: banlieue's host provider holds no
+/// `CAP_NET_BIND_SERVICE` (banlieue ADR-0127 Decision 10).
+pub const MOVE_LISTEN_MIN_PORT: u16 = 1024;
 
 /// Default key of the install script in its `ConfigMap` or `Secret`.
 pub const DEFAULT_SCRIPT_KEY: &str = "install.sh";
@@ -171,6 +178,20 @@ pub struct BootstrapSpec {
     /// Where the install script comes from. Omitted: the controller's configured default.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub script_ref: Option<ScriptRef>,
+    /// Take part in moving guests between hosts of the zone (ADR-0021): `<address>:<port>` the
+    /// host listens on for a move, on the zone network. An IP address, not a name, and a port
+    /// of 1024 or above. The install script passes it to banlieue's installer as
+    /// `--move-listen`. Omitted: the host takes no part in moves.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub move_listen: Option<String>,
+}
+
+/// Whether `text` is a move listener's address: an IP address and a port of 1024 or above, in
+/// the form `std::net::SocketAddr` parses (`192.0.2.12:7443`, `[2001:db8::12]:7443`).
+#[must_use]
+pub fn is_move_listen(text: &str) -> bool {
+    text.parse::<std::net::SocketAddr>()
+        .is_ok_and(|a| a.port() >= MOVE_LISTEN_MIN_PORT)
 }
 
 /// A `ConfigMap` or `Secret` key, in the credentials namespace where the bootstrap Job runs
@@ -271,6 +292,15 @@ impl HostSpec {
                 "spec.address",
                 REASON_INVALID_ADDRESS,
                 "must be an IP address or a lowercase DNS name",
+            );
+        }
+        if let Some(listen) = &self.bootstrap.move_listen
+            && !is_move_listen(listen)
+        {
+            errs.push(
+                "spec.bootstrap.moveListen",
+                REASON_INVALID_MOVE_LISTEN,
+                "must be an IP address and a port of 1024 or above",
             );
         }
         match (&self.bootstrap.method, &self.ssh) {
@@ -416,6 +446,45 @@ mod tests {
 
     /// ADR-0020 decision 4: the default is not written, so an existing Host's bootstrap inputs
     /// do not change; the opt-out is, and reads back.
+    #[test]
+    fn move_listen_is_optional_and_not_written_when_absent() {
+        let s = valid();
+        assert_eq!(s.bootstrap.move_listen, None);
+        let json = serde_json::to_value(&s).unwrap();
+        assert!(json["bootstrap"].get("moveListen").is_none(), "{json}");
+    }
+
+    /// ADR-0021 decision 1: an IP address and a port of 1024 or above, as banlieue requires;
+    /// never a name, never a privileged port.
+    #[test]
+    fn move_listen_must_be_an_address_and_an_unprivileged_port() {
+        for good in [
+            "192.0.2.12:7443",
+            "[2001:db8::12]:7443",
+            "198.51.100.7:1024",
+        ] {
+            let mut s = valid();
+            s.bootstrap.move_listen = Some(good.to_string());
+            assert!(s.validate().is_ok(), "{good}");
+        }
+        for bad in [
+            "hv02.home.example:7443",
+            "192.0.2.12",
+            "192.0.2.12:443",
+            "192.0.2.12:0",
+            "192.0.2.12:7443 --force",
+            "",
+        ] {
+            let mut s = valid();
+            s.bootstrap.move_listen = Some(bad.to_string());
+            let errs = s.validate().unwrap_err();
+            assert!(
+                errs.reasons().contains(&REASON_INVALID_MOVE_LISTEN),
+                "{bad:?}: {errs:?}"
+            );
+        }
+    }
+
     #[test]
     fn the_key_exchange_is_written_only_when_classical() {
         let mut s = valid();

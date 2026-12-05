@@ -7,11 +7,9 @@ Implements ADR-0017: `Host.spec.maintenance: Drain` empties a host by asking ban
 each of its VMs to another host of the same zone. faubourg decides when and which host; banlieue
 decides where and performs the move (banlieue ADR-0127, its roadmap 14). ADD cycle per item.
 
-**Status: in progress.** ADR-0017 Accepted 2026-11-11 (decisions 8 to 10 from the open
-questions below); banlieue ADR-0127 Accepted 2026-11-11, its API released in banlieue v0.5.7
-(`VirtualMachineMove`, `banlieue.io/zone`), with no banlieue controller acting on a move yet.
-`HostsMatch`, the zone key and faubourg's side of the drain are done; a drain moves VMs once
-banlieue's mover ships (its ADR-0127 Stage 1).
+**Status: done (2026-12-05).** ADR-0017 and ADR-0021 Accepted; banlieue moves Cloud Hypervisor
+guests without a vTPM from v0.7.2 (banlieue ADR-0127 Stage 1). A drain on two nested hosts moved
+a VM live with its boot id, MAC and address unchanged. Moving a vTPM guest is banlieue's Stage 2.
 
 ## What a drain can move, by banlieue stage
 
@@ -93,6 +91,14 @@ block the drain.
 - [x] Threat model: full pass for ADR-0017 (faubourg may now ask banlieue to move any VM on a
   host it manages; cluster-wide read of VMs; the zone label as a security statement), stamp
   bumped: sixteenth pass (zone key) and seventeenth (the drain: A-14, A-15, six TB-1 rows, R-15)
-- [ ] Live: two matching Cloud Hypervisor hosts in one zone, a non-vTPM VM drained from one to
-  the other with the same MAC and address; a sealed VM reported blocked (Stage 1), then moved
-  (Stage 2)
+- [x] Live (2026-12-05, banlieue v0.7.2, two nested Cloud Hypervisor hosts in one zone):
+  `Drain` on one host moved its non-vTPM VM to the other through one `VirtualMachineMove`; the
+  guest kept its boot id, MAC and DHCP address, and the Host reported `Drained`. The move link
+  negotiated `X25519MLKEM768`, read from the handshake on the wire.
+- [x] A Host opts in to moves through its bootstrap (ADR-0021): `bootstrap.moveListen`, bundle
+  version 2, the example `install.sh` passing it to banlieue's installer; the live run's two
+  hosts had the section written by hand before this.
+- [x] A sealed (vTPM) VM is not moved in Stage 1: banlieue rejects it with `VTPMNotMovable`, which
+  the drain reports as `MovesBlocked` (the planner's tests; not run live). Moving it is banlieue's
+  Stage 2, gated on upstream Cloud Hypervisor and tracked in banlieue's roadmap 14; it needs
+  nothing more from faubourg.

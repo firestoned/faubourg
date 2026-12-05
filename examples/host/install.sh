@@ -49,23 +49,39 @@ DEST="${DEST_DIR}/banlieue-${BANLIEUE_VERSION}"
 [ "$#" -eq 0 ] || { echo "install.sh: takes no arguments" >&2; exit 2; }
 
 # ----- the provider credential bundle on stdin (ADR-0011) ---------------------------------
-# faubourg-provider-credential v1
+# faubourg-provider-credential v1        (or v2, ADR-0021)
 # provider <name>
 # namespace <namespace>
 # token <token>
+# move-listen <address:port>             (v2 only: where this host listens for a move)
 # kubeconfig
 # <kubeconfig, to the end>
 CRED_DIR=/etc/banlieue/credentials
 PROVIDER_NAME=""
 PROVIDER_NAMESPACE=""
 TOKEN=""
+MOVE_LISTEN=""
 KUBECONFIG_TEXT=""
 bad_bundle() { echo "install.sh: malformed credential bundle on stdin" >&2; exit 1; }
 if IFS= read -r header; then
-    [ "$header" = "faubourg-provider-credential v1" ] || bad_bundle
+    case "$header" in
+        "faubourg-provider-credential v1") version=1 ;;
+        "faubourg-provider-credential v2") version=2 ;;
+        *) bad_bundle ;;
+    esac
     IFS=' ' read -r key PROVIDER_NAME && [ "$key" = provider ] || bad_bundle
     IFS=' ' read -r key PROVIDER_NAMESPACE && [ "$key" = namespace ] || bad_bundle
     IFS=' ' read -r key TOKEN && [ "$key" = token ] || bad_bundle
+    if [ "$version" = 2 ]; then
+        IFS=' ' read -r key MOVE_LISTEN && [ "$key" = move-listen ] || bad_bundle
+        # An address and a port, IPv4 (192.0.2.12:7443) or IPv6 ([2001:db8::12]:7443); banlieue's
+        # installer checks it again, this only keeps anything else off its environment.
+        case "$MOVE_LISTEN" in
+            ''|*[!0-9a-fA-F.:\[\]]*) bad_bundle ;;
+            *[0-9]:[0-9]*) ;;
+            *) bad_bundle ;;
+        esac
+    fi
     IFS= read -r key && [ "$key" = kubeconfig ] || bad_bundle
     KUBECONFIG_TEXT="$(cat)"
     case "$PROVIDER_NAME" in ''|*[!a-z0-9.-]*) bad_bundle ;; esac
@@ -132,6 +148,12 @@ if [ -n "$PROVIDER_NAME" ]; then
     BANLIEUE_HOST_PROVIDER_NAME="$PROVIDER_NAME"
     BANLIEUE_HOST_PROVIDER_NAMESPACE="$PROVIDER_NAMESPACE"
     export BANLIEUE_HOST_PROVIDER_NAME BANLIEUE_HOST_PROVIDER_NAMESPACE
+fi
+# Where this host listens for a move (ADR-0021): banlieue's installer reads it as
+# --move-listen (banlieue v0.7.2 and later) and keeps the [move] section it writes.
+if [ -n "$MOVE_LISTEN" ]; then
+    BANLIEUE_HOST_MOVE_LISTEN="$MOVE_LISTEN"
+    export BANLIEUE_HOST_MOVE_LISTEN
 fi
 # shellcheck disable=SC2086 # the flags are word-split on purpose; root owns their values
 "${DEST_DIR}/banlieue" host cloud-hypervisor preflight $HOST_FLAGS

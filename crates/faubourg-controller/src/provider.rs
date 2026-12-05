@@ -181,6 +181,7 @@ mod tests {
                 bootstrap: BootstrapSpec {
                     method,
                     script_ref: None,
+                    move_listen: None,
                 },
                 cordoned: false,
                 maintenance: Maintenance::None,

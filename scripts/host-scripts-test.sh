@@ -80,7 +80,7 @@ chmod 0755 "$WORK/install-ch.sh"
 if grep -q '^HOST_FLAGS="--allow' "$WORK/install-ch.sh" && grep -q '^RELEASE_FLAGS="--vmm' "$WORK/install-ch.sh"; then
   pass "install.sh has HOST_FLAGS and RELEASE_FLAGS"
 else fail "install.sh's settings" "no HOST_FLAGS or RELEASE_FLAGS to set"; fi
-run 'mkdir -p /opt/faubourg/bin && printf "%s\n" "#!/bin/sh" "echo \"\$*\" >> /tmp/banlieue-calls" >/opt/faubourg/bin/banlieue-v0.0.0 \
+run 'mkdir -p /opt/faubourg/bin && printf "%s\n" "#!/bin/sh" "echo \"\$* move=\${BANLIEUE_HOST_MOVE_LISTEN:-}\" >> /tmp/banlieue-calls" >/opt/faubourg/bin/banlieue-v0.0.0 \
   && chmod 0755 /opt/faubourg/bin/banlieue-v0.0.0 \
   && echo 0000000000000000000000000000000000000000000000000000000000000000 >/opt/faubourg/bin/banlieue-v0.0.0.source-sha256 \
   && rm -f /tmp/banlieue-calls' >/dev/null
@@ -96,6 +96,28 @@ else fail "install's flags" "$(calls install)"; fi
 if calls selftest | grep -q -- '--allow-virtualized-host --network-class default=br-zone --vmm-version v1.0'; then
   pass "selftest gets the host flags and the release flags"
 else fail "selftest's flags" "$(calls selftest)"; fi
+
+echo "--- install.sh: a version 2 bundle names the host's move address (ADR-0021)"
+# The credential is written as the banlieue user, which banlieue's installer creates on a host.
+run 'id banlieue >/dev/null 2>&1 || useradd --system banlieue; mkdir -p /etc/banlieue/credentials' >/dev/null
+v1='faubourg-provider-credential v1\nprovider hv01\nnamespace banlieue-system\ntoken abc.def\nkubeconfig\napiVersion: v1\n'
+v2='faubourg-provider-credential v2\nprovider hv01\nnamespace banlieue-system\ntoken abc.def\nmove-listen 192.0.2.12:7443\nkubeconfig\napiVersion: v1\n'
+out="$(run "rm -f /tmp/banlieue-calls; printf '$v2' | /t/install-ch.sh && cat /tmp/banlieue-calls" || true)"
+for verb in preflight install selftest; do
+  if calls "$verb" | grep -q 'move=192.0.2.12:7443$'; then pass "$verb gets the move address"
+  else fail "$verb's move address" "$(calls "$verb")"; fi
+done
+out="$(run "rm -f /tmp/banlieue-calls; printf '$v1' | /t/install-ch.sh && cat /tmp/banlieue-calls" || true)"
+if calls install | grep -q 'move=$' && ! calls install | grep -q 'move=[0-9]'; then
+  pass "a version 1 bundle names no move address"
+else fail "a version 1 bundle" "$(calls install)"; fi
+for bad in '192.0.2.12:7443;reboot' 'hv02.home.example:7443' '$(id)'; do
+  b2="$(printf '%s' "$v2" | sed "s|192.0.2.12:7443|$bad|")"
+  expect "a move address $bad is refused" "printf '%b' '$b2' | /t/install-ch.sh" "malformed credential bundle"
+done
+no_line='faubourg-provider-credential v2\nprovider hv01\nnamespace banlieue-system\ntoken abc.def\nkubeconfig\napiVersion: v1\n'
+expect "a version 2 bundle without its move-listen line is refused" \
+  "printf '$no_line' | /t/install-ch.sh" "malformed credential bundle"
 
 if [ "$failures" -ne 0 ]; then echo "host-scripts-test: $failures failed"; exit 1; fi
 echo "host-scripts-test: all passed"
