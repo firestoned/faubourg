@@ -80,6 +80,34 @@ Composite actions come from
 [`firestoned/github-actions`](https://github.com/firestoned/github-actions), and every
 third-party action is pinned by SHA.
 
+## Releasing
+
+A release is a GitHub release of a `v<version>` tag on `main`. `build.yaml` does the rest
+([ADR-0012](adr/0012-images-signed-and-published-by-digest.md)): it builds both images, scans
+them (a `CRITICAL` or `HIGH` finding fails the release), signs them, renders the install file
+with both digests and attaches it with its signature. Before publishing one:
+
+1. `main` is green: `make check` and `make integration`.
+2. The workspace version in `Cargo.toml` is the tag, without the `v`.
+3. **The post-quantum exception register is rechecked**
+   ([ADR-0020](adr/0020-post-quantum-key-exchange.md) decision 8). Each row of the table in
+   [roadmap 05, phase D](https://github.com/firestoned/faubourg/blob/main/.github/community/05-post-quantum-cryptography.md)
+   is a classical mechanism kept only because an upstream offers nothing else. For each one,
+   ask whether its *Revisit when* has happened:
+
+    | Rows | Look at |
+    | --- | --- |
+    | 3, 4 | the OpenSSH release notes, for a post-quantum signature key type, and whether russh has it |
+    | 6, 7 | the Kubernetes release notes, for ML-DSA certificates or ServiceAccount tokens |
+    | 11 | Sigstore's public instance and GitHub attestations, for a post-quantum or hybrid signature |
+    | 8 | the lowest banlieue release faubourg supports, and whether banlieue can require the group |
+    | 9 | on a supported distribution: `gnutls-cli --list \| grep -i mlkem` |
+    | 10 | `openssl s_client -groups X25519MLKEM768 -connect github.com:443 </dev/null` (OpenSSL 3.5 or later): a completed handshake means the example script can require the group |
+
+    A row whose answer changed becomes an item in roadmap 05 before the release, and its
+    accepted risk in the [threat model](security/threat-model.md) (R-21, R-23, R-25) is
+    updated in the same change. A row that did not change needs nothing written.
+
 ## Commits
 
 Every commit is signed (`-S`) and signed off (`-s`) for the

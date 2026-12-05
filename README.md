@@ -99,7 +99,7 @@ The status board is [`ROADMAPS.md`](ROADMAPS.md).
 | [API reference](docs/reference/api.md) | Every field and every validation reason |
 | [ADRs](docs/adr/README.md) | The decisions, and why |
 | [Threat model](docs/security/threat-model.md) | STRIDE per trust boundary, accepted risks |
-| [Development](docs/development.md) | The ADD cycle, Make targets, CI |
+| [Development](docs/development.md) | The ADD cycle, Make targets, CI, releasing |
 
 The same pages are published at <https://firestoned.github.io/faubourg/>.
 
