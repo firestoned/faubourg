@@ -11,8 +11,8 @@ item.
 **Status: in progress.** Audit done 2026-12-03 against v0.1.8 (ADR-0001 … ADR-0019). ADR-0020
 Accepted 2026-12-03; phase A done, phase B (SSH) done but for its live run, phase C (TLS to the
 Kubernetes API) done 2026-12-04, phase D's accepted risks written, phase E measured 2026-12-04 and
-recorded (ADR-0020 decision 9), the release recheck written 2026-12-05. Left: the live run of
-phase B. The audit table below is the state before ADR-0020: rows 1 and 2 are closed by phase
+recorded (ADR-0020 decision 9), the release recheck written and first run 2026-12-05. Left: the live run of
+phase B; rows 3 and 4 wait on russh. The audit table below is the state before ADR-0020: rows 1 and 2 are closed by phase
 B, row 5 by phase C, and rows 8 to 10 are answered under phase E.
 
 ## Audit: where faubourg stands (2026-12-03)
@@ -114,7 +114,7 @@ Nothing to implement until an upstream ships. Each row becomes an accepted risk 
 
 | Row | Classical mechanism | Upstream blocker | Revisit when |
 | --- | --- | --- | --- |
-| 3, 4 | Ed25519 and ECDSA SSH user and host keys, SSH certificates | OpenSSH has no post-quantum signature key type; russh follows OpenSSH | an OpenSSH release ships one and russh implements it |
+| 3, 4 | Ed25519 and ECDSA SSH user and host keys, SSH certificates | OpenSSH 10.6 enables the hybrid `ssh-mldsa44-ed25519` (experimental in 10.4); russh 0.65.4 does not implement it | russh implements `ssh-mldsa44-ed25519` |
 | 6, 7 | X.509 chains for the API server and the provider CA; ServiceAccount token signatures | Kubernetes issues no ML-DSA certificates or tokens | a Kubernetes release issues them and the rustls backend in use verifies them |
 | 11 | Cosign keyless signatures, Fulcio, Rekor, GitHub attestations | Sigstore's public instance and GitHub sign with ECDSA | Sigstore's public instance offers a post-quantum or hybrid signature |
 | 8 | Key exchange of the host provider's connection to the API server: hybrid preferred, classical fallback | banlieue decides; before v0.7.1 it is classical | banlieue can require the group, or faubourg's supported banlieue floor reaches v0.7.1 |
@@ -126,6 +126,15 @@ Nothing to implement until an upstream ships. Each row becomes an accepted risk 
       R-22 for TLS until phase C
 - [x] A recheck of this table at every release: step 3 of *Releasing* in
       `docs/development.md`, with what to look at for each row
+- [x] Rechecked 2026-12-05, for v0.1.9. Rows 3 and 4 changed: OpenSSH 10.6 enables a hybrid
+      signature key type, `ssh-mldsa44-ed25519` (its release notes), so the blocker is now
+      russh alone; the register row and threat model R-21 say so. Rows 9 and 10 measured
+      again on a Debian 13 host, unchanged. Rows 6, 7 and 11: no Kubernetes release issues
+      ML-DSA certificates or tokens, and Sigstore's public instance has no post-quantum
+      signature, as far as their published notes say. Rows 8 and 14 unchanged
+- [ ] Rows 3 and 4 when russh implements `ssh-mldsa44-ed25519`: an ADR for accepting it as a
+      host key and a credential key (hosts need OpenSSH 10.6; Debian 13 ships 10.0), then
+      `Preferred` in `ssh.rs`, the key checks in `faubourg-api`, and the guides
 
 ### E. What faubourg configures or depends on (rows 8, 9, 10)
 
