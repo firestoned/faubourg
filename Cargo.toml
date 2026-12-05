@@ -57,7 +57,7 @@ sha2 = "0.11"
 # the bootstrap image's SSH client (ADR-0010). Pinned exactly: it decides how a host key is
 # checked and a credential is used. ring for russh (ADR-0020 decision 7); no RSA (the rsa crate
 # has an open timing advisory).
-russh = { version = "=0.65.2", default-features = false, features = ["ring"] }
+russh = { version = "=0.65.4", default-features = false, features = ["ring"] }
 
 # TLS to the Kubernetes API (ADR-0020 decision 6): kube's rustls on aws-lc-rs, the only rustls
 # backend with X25519MLKEM768. faubourg-api's `tls` module builds the provider both binaries
