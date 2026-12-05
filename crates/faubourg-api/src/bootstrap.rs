@@ -78,6 +78,12 @@ pub const ENV_PROVIDER_API_SERVER: &str = "FAUBOURG_PROVIDER_API_SERVER";
 
 /// First line of the credential bundle on the install script's stdin (ADR-0011 decision 9).
 pub const BUNDLE_HEADER: &str = "faubourg-provider-credential v1";
+/// The bundle's first line when it also names the host's move address (ADR-0021): a
+/// `move-listen <address:port>` line before `kubeconfig`. Sent only for a Host that sets
+/// `bootstrap.moveListen`, so a script that knows only version 1 is refused, not misled.
+pub const BUNDLE_HEADER_V2: &str = "faubourg-provider-credential v2";
+/// The Host's `bootstrap.moveListen`, when set (ADR-0021).
+pub const ENV_MOVE_LISTEN: &str = "FAUBOURG_MOVE_LISTEN";
 /// Where the host's provider reads its token (banlieue's path).
 pub const HOST_TOKEN_PATH: &str = "/etc/banlieue/credentials/token";
 

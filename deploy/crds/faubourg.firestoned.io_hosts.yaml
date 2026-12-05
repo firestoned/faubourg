@@ -57,6 +57,14 @@ spec:
                     - Script
                     - None
                     type: string
+                  moveListen:
+                    description: |-
+                      Take part in moving guests between hosts of the zone (ADR-0021): `<address>:<port>` the
+                      host listens on for a move, on the zone network. An IP address, not a name, and a port
+                      of 1024 or above. The install script passes it to banlieue's installer as
+                      `--move-listen`. Omitted: the host takes no part in moves.
+                    nullable: true
+                    type: string
                   scriptRef:
                     description: "Where the install script comes from. Omitted: the controller's configured default."
                     nullable: true

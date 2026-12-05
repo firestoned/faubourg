@@ -9,11 +9,11 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use faubourg_api::bootstrap::{
-    ENV_ACCEPTED_HOST_KEY, ENV_ADDRESS, ENV_HOST, ENV_HOST_KEY_POLICY, ENV_KEY_EXCHANGE, ENV_PORT,
-    ENV_PROVIDER, ENV_PROVIDER_API_SERVER, ENV_PROVIDER_CA_SHA256, ENV_PROVIDER_NAMESPACE,
-    ENV_PROVIDER_SERVICE_ACCOUNT, ENV_REVOKE_PLACEMENT, ENV_SCRIPT_SHA256, KUBE_API_CA_FILE,
-    KUBE_API_TOKEN_FILE, MOUNT_CREDENTIALS, MOUNT_KUBE_API, MOUNT_PLACEMENT, MOUNT_PROVIDER_CA,
-    MOUNT_SCRIPT, PROVIDER_CA_FILE, SCRIPT_FILE, is_fingerprint,
+    ENV_ACCEPTED_HOST_KEY, ENV_ADDRESS, ENV_HOST, ENV_HOST_KEY_POLICY, ENV_KEY_EXCHANGE,
+    ENV_MOVE_LISTEN, ENV_PORT, ENV_PROVIDER, ENV_PROVIDER_API_SERVER, ENV_PROVIDER_CA_SHA256,
+    ENV_PROVIDER_NAMESPACE, ENV_PROVIDER_SERVICE_ACCOUNT, ENV_REVOKE_PLACEMENT, ENV_SCRIPT_SHA256,
+    KUBE_API_CA_FILE, KUBE_API_TOKEN_FILE, MOUNT_CREDENTIALS, MOUNT_KUBE_API, MOUNT_PLACEMENT,
+    MOUNT_PROVIDER_CA, MOUNT_SCRIPT, PROVIDER_CA_FILE, SCRIPT_FILE, is_fingerprint,
 };
 use faubourg_api::validation::{is_dns_label, is_dns_subdomain};
 
@@ -248,6 +248,14 @@ fn provider_inputs(
     {
         return Err(ConfigError::InvalidEnv(ENV_PROVIDER_API_SERVER));
     }
+    // ADR-0021: checked here as on the Host, so nothing malformed reaches the host's stdin.
+    let move_listen = get(ENV_MOVE_LISTEN);
+    if move_listen
+        .as_deref()
+        .is_some_and(|l| !faubourg_api::host::is_move_listen(l))
+    {
+        return Err(ConfigError::InvalidEnv(ENV_MOVE_LISTEN));
+    }
     let dir = under(root, MOUNT_KUBE_API);
     let token_file = dir.join(KUBE_API_TOKEN_FILE);
     if !token_file.is_file() {
@@ -266,6 +274,7 @@ fn provider_inputs(
             namespace,
             service_account,
             api_server,
+            move_listen,
         },
         access: PodAccess {
             server: in_cluster_server(env),
@@ -544,6 +553,38 @@ mod tests {
             ("KUBERNETES_SERVICE_HOST", "192.0.2.1"),
             ("KUBERNETES_SERVICE_PORT", "443"),
         ]
+    }
+
+    /// ADR-0021: the Job carries the Host's move address; one that is not an IP address and an
+    /// unprivileged port is refused before anything reaches the host.
+    #[test]
+    fn the_move_address_is_read_and_a_malformed_one_refused() {
+        let r = root();
+        with_kube_api(&r);
+        let c = Config::load(&env(&provider_env()), &r).unwrap();
+        assert_eq!(c.provider.unwrap().target.move_listen, None);
+        let mut vars = provider_env();
+        vars.push((ENV_MOVE_LISTEN, "192.0.2.12:7443"));
+        let c = Config::load(&env(&vars), &r).unwrap();
+        assert_eq!(
+            c.provider.unwrap().target.move_listen.as_deref(),
+            Some("192.0.2.12:7443")
+        );
+        for bad in [
+            "hv02.home.example:7443",
+            "192.0.2.12:22",
+            "192.0.2.12:7443\nkubeconfig",
+        ] {
+            let mut vars = provider_env();
+            vars.push((ENV_MOVE_LISTEN, bad));
+            assert!(
+                matches!(
+                    Config::load(&env(&vars), &r),
+                    Err(ConfigError::InvalidEnv(ENV_MOVE_LISTEN))
+                ),
+                "{bad:?}"
+            );
+        }
     }
 
     #[test]

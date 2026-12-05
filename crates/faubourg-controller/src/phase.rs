@@ -379,6 +379,7 @@ mod tests {
             bootstrap: BootstrapSpec {
                 method: BootstrapMethod::None,
                 script_ref: None,
+                move_listen: None,
             },
             ..script()
         }

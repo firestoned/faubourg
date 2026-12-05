@@ -11,7 +11,9 @@
 
 use std::time::Duration;
 
-use faubourg_api::bootstrap::{BUNDLE_HEADER, HOST_TOKEN_PATH, PROVIDER_TOKEN_SECONDS};
+use faubourg_api::bootstrap::{
+    BUNDLE_HEADER, BUNDLE_HEADER_V2, HOST_TOKEN_PATH, PROVIDER_TOKEN_SECONDS,
+};
 use k8s_openapi::api::authentication::v1::{TokenRequest, TokenRequestSpec};
 use k8s_openapi::api::core::v1::ServiceAccount;
 use kube::api::{Api, PostParams};
@@ -35,6 +37,8 @@ pub struct Target {
     pub service_account: String,
     /// The API server address the host uses.
     pub api_server: String,
+    /// Where the host listens for a move (ADR-0021), when its Host says.
+    pub move_listen: Option<String>,
 }
 
 /// The pod's own way to the API server: its projected token and the cluster CA, as files.
@@ -177,8 +181,12 @@ pub fn host_kubeconfig(api_server: &str, ca_pem: &[u8], namespace: &str) -> Stri
 
 /// The bundle on the install script's stdin (ADR-0011 decision 9).
 pub fn bundle(target: &Target, token: &str, kubeconfig: &str) -> Vec<u8> {
+    let (header, move_line) = match &target.move_listen {
+        Some(listen) => (BUNDLE_HEADER_V2, format!("move-listen {listen}\n")),
+        None => (BUNDLE_HEADER, String::new()),
+    };
     format!(
-        "{BUNDLE_HEADER}\nprovider {}\nnamespace {}\ntoken {token}\nkubeconfig\n{kubeconfig}",
+        "{header}\nprovider {}\nnamespace {}\ntoken {token}\n{move_line}kubeconfig\n{kubeconfig}",
         target.provider, target.namespace
     )
     .into_bytes()
@@ -216,6 +224,7 @@ mod tests {
             namespace: "banlieue-system".into(),
             service_account: "banlieue-provider-cloud-hypervisor-hv01".into(),
             api_server: "https://kube.home.example:6443".into(),
+            move_listen: None,
         }
     }
 
@@ -258,6 +267,22 @@ mod tests {
             b,
             "faubourg-provider-credential v1\nprovider hv01\nnamespace banlieue-system\n\
              token eyJ.x.y\nkubeconfig\napiVersion: v1\n"
+        );
+    }
+
+    /// ADR-0021 decision 2: a Host with `moveListen` gets bundle version 2, with the address on
+    /// its own line before `kubeconfig`; every other Host gets version 1, byte for byte.
+    #[test]
+    fn a_move_address_is_sent_in_bundle_version_2() {
+        let t = Target {
+            move_listen: Some("192.0.2.12:7443".into()),
+            ..target()
+        };
+        let b = String::from_utf8(bundle(&t, "eyJ.x.y", "apiVersion: v1\n")).unwrap();
+        assert_eq!(
+            b,
+            "faubourg-provider-credential v2\nprovider hv01\nnamespace banlieue-system\n\
+             token eyJ.x.y\nmove-listen 192.0.2.12:7443\nkubeconfig\napiVersion: v1\n"
         );
     }
 

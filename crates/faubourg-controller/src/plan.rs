@@ -774,6 +774,7 @@ mod tests {
         h.spec.bootstrap = BootstrapSpec {
             method: BootstrapMethod::None,
             script_ref: None,
+            move_listen: None,
         };
         h
     }

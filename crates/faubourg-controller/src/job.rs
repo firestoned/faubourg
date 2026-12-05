@@ -42,7 +42,7 @@ use crate::phase::{JobFailure, JobState};
 // cannot disagree on it (ADR-0010).
 pub use faubourg_api::bootstrap::{
     CONTAINER, ENV_ACCEPTED_HOST_KEY, ENV_ADDRESS, ENV_HOST, ENV_HOST_KEY_POLICY, ENV_KEY_EXCHANGE,
-    ENV_PORT, ENV_PROVIDER, ENV_PROVIDER_API_SERVER, ENV_PROVIDER_CA_SHA256,
+    ENV_MOVE_LISTEN, ENV_PORT, ENV_PROVIDER, ENV_PROVIDER_API_SERVER, ENV_PROVIDER_CA_SHA256,
     ENV_PROVIDER_NAMESPACE, ENV_PROVIDER_SERVICE_ACCOUNT, ENV_REVOKE_PLACEMENT, ENV_SCRIPT_SHA256,
     EXIT_HOST_KEY_REFUSED, EXIT_KEY_EXCHANGE_REFUSED, EXIT_PLACEMENT_REFUSED,
     EXIT_PROVIDER_CA_UNPINNED, EXIT_SCRIPT_DRIFT, EXIT_SCRIPT_UNPINNED, KUBE_API_CA_FILE,
@@ -253,6 +253,7 @@ pub fn bootstrap_job_for(
         script,
         digest,
         provider_ca.map(|c| c.sha256.as_str()),
+        spec.bootstrap.move_listen.as_deref(),
     );
 
     let labels: BTreeMap<String, String> = [
@@ -272,6 +273,10 @@ pub fn bootstrap_job_for(
             literal(ENV_PROVIDER_NAMESPACE, &cfg.provider.namespace),
             literal(ENV_PROVIDER_API_SERVER, &cfg.provider.api_server),
         ]);
+        // ADR-0021: carried in the provider credential bundle, so only with a provider.
+        if let Some(listen) = &spec.bootstrap.move_listen {
+            env.push(literal(ENV_MOVE_LISTEN, listen));
+        }
     }
     if let Some(ca) = provider_ca {
         env.push(literal(ENV_PROVIDER_CA_SHA256, &ca.sha256));
@@ -361,6 +366,7 @@ pub fn bootstrap_inputs_for(
         script,
         digest,
         provider_ca.map(|c| c.sha256.as_str()),
+        spec.bootstrap.move_listen.as_deref(),
     ))
 }
 
@@ -383,6 +389,9 @@ struct Inputs<'a> {
     // unchanged for a cluster that does not use one (ADR-0016).
     #[serde(skip_serializing_if = "Option::is_none")]
     provider_ca_sha256: Option<&'a str>,
+    // ADR-0021, likewise absent when unset: a Host without a move address keeps its inputs.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    move_listen: Option<&'a str>,
 }
 
 fn inputs_hash(
@@ -391,6 +400,7 @@ fn inputs_hash(
     script: &ScriptRef,
     script_sha256: &str,
     provider_ca_sha256: Option<&str>,
+    move_listen: Option<&str>,
 ) -> String {
     // Serializing plain strings, numbers and enums into a Vec cannot fail.
     let bytes = serde_json::to_vec(&Inputs {
@@ -399,6 +409,7 @@ fn inputs_hash(
         script,
         script_sha256,
         provider_ca_sha256,
+        move_listen,
     })
     .unwrap_or_default();
     Sha256::digest(&bytes)
@@ -1237,6 +1248,29 @@ mod tests {
             Some(&Some("Classical".into()))
         );
         assert_ne!(job_inputs(&c), job_inputs(&j), "it re-bootstraps the host");
+    }
+
+    /// ADR-0021: the Job carries the Host's move address only when it has one, and the address
+    /// is a bootstrap input, so setting or changing it re-runs the host's install; a Host
+    /// without one keeps the inputs it always had.
+    #[test]
+    fn the_job_carries_the_move_address_only_when_the_host_does() {
+        let j = build(&host());
+        assert!(!env(&j).contains_key(ENV_MOVE_LISTEN));
+        let mut h = host();
+        h.spec.bootstrap.move_listen = Some("192.0.2.12:7443".into());
+        let m = build(&h);
+        assert_eq!(
+            env(&m).get(ENV_MOVE_LISTEN),
+            Some(&Some("192.0.2.12:7443".into()))
+        );
+        assert_ne!(job_inputs(&m), job_inputs(&j), "it re-bootstraps the host");
+        h.spec.bootstrap.move_listen = Some("192.0.2.12:7444".into());
+        assert_ne!(
+            job_inputs(&build(&h)),
+            job_inputs(&m),
+            "a change re-bootstraps too"
+        );
     }
 
     #[test]

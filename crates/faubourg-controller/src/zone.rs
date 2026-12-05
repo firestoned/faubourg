@@ -320,6 +320,7 @@ mod tests {
                 bootstrap: BootstrapSpec {
                     method: BootstrapMethod::None,
                     script_ref: None,
+                    move_listen: None,
                 },
                 cordoned,
                 maintenance: faubourg_api::host::Maintenance::None,

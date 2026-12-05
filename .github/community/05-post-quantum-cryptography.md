@@ -35,6 +35,7 @@ require it, one cannot, and every signature is classical.
 | 11 | Image and release signing (TB-7, ADR-0012) | Cosign keyless: ECDSA P-256, Fulcio certificates, Rekor; GitHub build attestations | **No.** Classical signatures | Blocked: Sigstore and GitHub |
 | 12 | Content pins: image digests, script and CA pins, the bootstrap-inputs hash (ADR-0009, ADR-0012, ADR-0013, ADR-0016) | SHA-256 | **Yes.** | none needed |
 | 13 | Encrypted private keys in a credential Secret | OpenSSH format: bcrypt-pbkdf and AES-256-CTR | **Yes** (symmetric) | none needed |
+| 14 | banlieue's move link between two hosts' providers, at the address `Host.spec.bootstrap.moveListen` configures (TB-9, ADR-0021) | TLS 1.3, `X25519MLKEM768` as the only group offered and accepted; peers pinned to per-move Ed25519 certificates (banlieue ADR-0127 Decision 10) | Key exchange: **yes**, required, measured on the wire 2026-12-05 (ClientHello offers only `0x11ec`, ServerHello selects it, TLS 1.3). Authentication: **no**, classical Ed25519 | banlieue; faubourg configures the address and does not open the link |
 
 What a recorded session exposes today, on a classical exchange: a `password` credential (long
 lived), the provider's ServiceAccount token on the script's stdin (at most 24 hours,
@@ -106,7 +107,7 @@ can ship today.
       passing run is the check that the handshake used it
 - [x] Docs: the minimum Kubernetes version in `docs/guides/installing.md`
 
-### D. The exception register (signatures: rows 3, 4, 6, 7, 11; links faubourg does not open: rows 8, 9, 10)
+### D. The exception register (signatures: rows 3, 4, 6, 7, 11, 14; links faubourg does not open: rows 8, 9, 10)
 
 Nothing to implement until an upstream ships. Each row becomes an accepted risk in
 `docs/security/threat-model.md` §8 with its *Revisit when*:
@@ -119,6 +120,7 @@ Nothing to implement until an upstream ships. Each row becomes an accepted risk 
 | 8 | Key exchange of the host provider's connection to the API server: hybrid preferred, classical fallback | banlieue decides; before v0.7.1 it is classical | banlieue can require the group, or faubourg's supported banlieue floor reaches v0.7.1 |
 | 9 | Classical key exchange to libvirtd | Debian 13's GnuTLS has no ML-KEM group | a supported distribution ships a GnuTLS with it |
 | 10 | Key exchange of the install script's download: hybrid offered, not required | `github.com` refuses a hybrid-only offer | `github.com` accepts `X25519MLKEM768` |
+| 14 | Ed25519 certificates authenticating the two ends of a move link (per move, pinned, never a CA) | rustls and aws-lc-rs offer no ML-DSA certificate for TLS; banlieue generates them | banlieue's TLS stack can sign with ML-DSA; a move's keys live only for that move, so a later break does not let a recording be decrypted |
 
 - [x] The accepted risks written (threat model R-21 and R-23), with R-20 for the opt-out and
       R-22 for TLS until phase C

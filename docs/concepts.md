@@ -181,6 +181,21 @@ to another host of the zone, by creating a `VirtualMachineMove` in the VM's name
   until banlieue's Stage 2, no host that fits) or that fails is reported and not asked again;
   faubourg never deletes a VM. Deleting that move lets the drain ask once more.
 
+A host takes part in moves only once banlieue's installer has given it a `[move]` section, the
+address it listens on for a move on the zone network (banlieue v0.7.2 and later). Set it on the
+Host and the bootstrap carries it to the install script (ADR-0021):
+
+```yaml
+spec:
+  bootstrap:
+    moveListen: "192.0.2.12:7443"   # an IP address and a port of 1024 or above
+```
+
+It travels in the provider credential bundle (version 2), so the cluster's install script must be
+a version that knows it; an older one refuses the bundle and the Host reports the failure. Setting
+or changing it re-runs the host's install. Clearing it leaves `[move]` on the host: banlieue's
+installer keeps what it wrote. Open that port between the zone's hosts, and only between them.
+
 The Host's `Drained` condition says where it stands:
 
 | Status | Reason | Meaning |

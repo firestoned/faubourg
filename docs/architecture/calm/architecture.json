@@ -385,7 +385,7 @@
     },
     {
       "unique-id": "rel-job-ssh",
-      "description": "SSH (CALM has no SSH protocol value). Strict host key verification (or recorded TOFU). Placement with the privileged credential when needed, then the one scoped sudo command; no CR field reaches a shell (ADR-0005). Host key verified before any authentication (ADR-0010 decision 4). The same for every backend (ADR-0018 decision 4). Key exchange: only the hybrid mlkem768x25519-sha256, with 256-bit ciphers; a host that shares none is refused before anything is authenticated (exit 69, KeyExchangeRefused), unless its Host sets ssh.keyExchange: Classical, which adds curve25519-sha256 and a WeakKeyExchange condition (ADR-0020).",
+      "description": "SSH (CALM has no SSH protocol value). Strict host key verification (or recorded TOFU). Placement with the privileged credential when needed, then the one scoped sudo command; no CR field reaches a shell (ADR-0005). Host key verified before any authentication (ADR-0010 decision 4). The same for every backend (ADR-0018 decision 4). Key exchange: only the hybrid mlkem768x25519-sha256, with 256-bit ciphers; a host that shares none is refused before anything is authenticated (exit 69, KeyExchangeRefused), unless its Host sets ssh.keyExchange: Classical, which adds curve25519-sha256 and a WeakKeyExchange condition (ADR-0020). The provider credential bundle on the command's standard input names the host's move address (bundle version 2, a move-listen line) only when the Host sets spec.bootstrap.moveListen; the install script passes it to banlieue's installer as --move-listen, and every other Host gets the version 1 bundle unchanged (ADR-0021).",
       "relationship-type": {
         "connects": {
           "source": {
@@ -444,7 +444,7 @@
     },
     {
       "unique-id": "rel-banlieue-performs-moves",
-      "description": "banlieue admits each VirtualMachineMove (same zone, matching VMM and CPU model, the move feature, the VM's own policy and placement), picks the destination with the most free memory after the move, and moves the VM through the two hosts' providers (banlieue ADR-0127; its controller ships with Stage 1).",
+      "description": "banlieue admits each VirtualMachineMove (same zone, matching VMM and CPU model, the guest's own VMM its host's, the move feature, the VM's own policy and placement), picks the destination with the most free memory after the move, and moves the VM through the two hosts' providers (banlieue ADR-0127 Stage 1, v0.7.2 and later). A host advertises move once its Host's spec.bootstrap.moveListen has reached banlieue's installer (ADR-0021). The link between the two providers is banlieue's: TLS 1.3 with X25519MLKEM768 as the only key exchange and pinned per-move Ed25519 certificates; faubourg configures where a host listens and does not open the link (ADR-0020 decision 9).",
       "relationship-type": {
         "connects": {
           "source": {
