@@ -8,12 +8,14 @@ establishment on every channel faubourg opens, refused instead of downgraded; po
 signatures where the protocol has them; a recorded exception everywhere else. ADD cycle per
 item.
 
-**Status: in progress.** Audit done 2026-12-03 against v0.1.8 (ADR-0001 … ADR-0019). ADR-0020
-Accepted 2026-12-03; phase A done, phase B (SSH) done but for its live run, phase C (TLS to the
-Kubernetes API) done 2026-12-04, phase D's accepted risks written, phase E measured 2026-12-04 and
-recorded (ADR-0020 decision 9), the release recheck written and first run 2026-12-05. Left: the live run of
-phase B; rows 3 and 4 wait on russh. The audit table below is the state before ADR-0020: rows 1 and 2 are closed by phase
-B, row 5 by phase C, and rows 8 to 10 are answered under phase E.
+**Status: done**, released in v0.1.9 and run live 2026-12-06. Audit done 2026-12-03 against
+v0.1.8 (ADR-0001 … ADR-0019). ADR-0020 Accepted 2026-12-03; phase A done, phase B (SSH) done
+and run live, phase C (TLS to the Kubernetes API) done 2026-12-04 and run live, phase D's
+accepted risks written, phase E measured 2026-12-04 and recorded (ADR-0020 decision 9), the
+release recheck written and first run 2026-12-05. What stays open waits on an upstream and is
+rechecked at every release: rows 3 and 4 on russh, row 9 on GnuTLS, row 10 on `github.com`.
+The audit table below is the state before ADR-0020: rows 1 and 2 are closed by phase B, row 5
+by phase C, and rows 8 to 10 are answered under phase E.
 
 ## Audit: where faubourg stands (2026-12-03)
 
@@ -87,7 +89,13 @@ can ship today.
 - [x] The negotiated key exchange in the bootstrap's log and termination message
 - [x] Docs: `docs/guides/preparing-a-host.md` and `docs/guides/ssh-credentials.md` state the
       minimum OpenSSH; `test/sshd/Containerfile`'s Alpine base already has it
-- [ ] Live: one host bootstrapped with the exchange required
+- [x] Live: one host bootstrapped with the exchange required. Run 2026-12-06 with v0.1.9 on a
+      Kubernetes 1.36 cluster: two Cloud Hypervisor hosts on Debian 13 (OpenSSH 10.0) re-ran
+      their install after a new script pin, one at a time; each run's log and termination
+      message name `mlkem768x25519-sha256` with ChaCha20-Poly1305, and both Hosts returned
+      to `Ready`. The same upgrade is phase C's live run: the controller logged
+      `X25519MLKEM768` as required, took its Lease and reconciled, and each bootstrap pod
+      minted its host's token through the same provider
 - [x] `controller-test`: a Host with `keyExchange: Classical` on kind, its admitted Job's
       environment and its condition; an unknown value refused by the CRD
 
@@ -169,7 +177,7 @@ Nothing to implement until an upstream ships. Each row becomes an accepted risk 
 - [x] Threat-model full pass for decisions 6 and 7 (twenty-fourth pass, 2026-12-04): TB-1,
       TB-7, §7 hardening, R-22 closed, R-24 added
 - [x] README status table row
-- [ ] This board row to done, once the live run is
+- [x] This board row to done, once the live run is (2026-12-06)
 
 ## Out of scope
 
