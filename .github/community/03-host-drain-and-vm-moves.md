@@ -97,7 +97,10 @@ block the drain.
   negotiated `X25519MLKEM768`, read from the handshake on the wire.
 - [x] A Host opts in to moves through its bootstrap (ADR-0021): `bootstrap.moveListen`, bundle
   version 2, the example `install.sh` passing it to banlieue's installer; the live run's two
-  hosts had the section written by hand before this.
+  hosts had the section written by hand before this. Live (2026-12-06, faubourg v0.1.9, banlieue
+  v0.7.2): setting `moveListen` on one of those Hosts re-ran its install through the rollout; the
+  Job carried `FAUBOURG_MOVE_LISTEN`, the script took the version 2 bundle, and banlieue's
+  installer accepted the address against the `[move]` it already kept.
 - [x] A sealed (vTPM) VM is not moved in Stage 1: banlieue rejects it with `VTPMNotMovable`, which
   the drain reports as `MovesBlocked` (the planner's tests; not run live). Moving it is banlieue's
   Stage 2, gated on upstream Cloud Hypervisor and tracked in banlieue's roadmap 14; it needs
