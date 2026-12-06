@@ -11,7 +11,9 @@
 #   - the install file `make release-manifests` renders from deploy/ with those digests:
 #     CRDs, RBAC, admission policies and parameters, and the controller Deployment, which runs
 #     the controller in the cluster under its own ServiceAccount;
-#   - an OpenSSH "host" (test/sshd) as a pod behind a Service.
+#   - an OpenSSH "host" (test/sshd) as a pod behind a Service. Its SSH is hybrid post-quantum
+#     end to end (ADR-0022): the Host sets `signatures: PostQuantum`, its known_hosts names the
+#     host's ssh-mldsa44-ed25519 key, and both credentials are keys of that type.
 #
 # banlieue's operator is simulated with kubectl: it creates the Provider's ServiceAccount and
 # reports the Provider's identity and health. The host's install script is a test script that
@@ -129,12 +131,25 @@ kubectl -n hosts apply -f - >/dev/null <<EOF
 EOF
 kubectl -n hosts wait --for=condition=Ready pod/hv01 --timeout=120s >/dev/null
 on_host() { kubectl -n hosts exec hv01 -- sh -c "$1"; }
-HOST_KEY="$(on_host 'cat /etc/ssh/ssh_host_ed25519_key.pub' | awk '{print $1, $2}')"
+# Hybrid keys (ADR-0022) are made by the host's own OpenSSH 10.6, since the runner's ssh-keygen
+# may not know the type: authorized there, then taken off the host. The Ed25519 keys its image
+# was built with stay authorized and unused.
+PQ=ssh-mldsa44-ed25519
+pq_key() { # name, account
+  on_host "ssh-keygen -q -t mldsa44-ed25519 -N '' -C '' -f /tmp/$1 && cat /tmp/$1.pub >>/home/$2/.ssh/authorized_keys"
+  (umask 077 && on_host "cat /tmp/$1" >"$WORK/$1")
+  on_host "rm /tmp/$1 /tmp/$1.pub"
+  grep -q 'OPENSSH PRIVATE KEY' "$WORK/$1" || { echo "e2e-test: no hybrid key for $2" >&2; exit 1; }
+}
+pq_key pq-run faubourg
+pq_key pq-placement admin
+HOST_KEY="$(on_host 'cat /etc/ssh/ssh_host_mldsa44_ed25519_key.pub' | awk '{print $1, $2}')"
+[ "${HOST_KEY%% *}" = "$PQ" ] || { echo "e2e-test: the host has no $PQ host key" >&2; exit 1; }
 printf '%s %s\n' "$HOST_ADDR" "$HOST_KEY" >"$WORK/known_hosts"
 kubectl -n "$CREDS" create secret generic hv01-ssh --from-literal=username=faubourg \
-  --from-file=privateKey="$WORK/run" --from-file=knownHosts="$WORK/known_hosts" >/dev/null
+  --from-file=privateKey="$WORK/pq-run" --from-file=knownHosts="$WORK/known_hosts" >/dev/null
 kubectl -n "$CREDS" create secret generic hv01-ssh-placement --from-literal=username=admin \
-  --from-file=privateKey="$WORK/placement" >/dev/null
+  --from-file=privateKey="$WORK/pq-placement" >/dev/null
 # The host's install script: reads the bundle the way examples/host/install.sh does, and
 # installs the credential where banlieue's provider reads it. No banlieue here.
 cat >"$WORK/install.sh" <<'EOF'
@@ -230,7 +245,7 @@ kubectl apply -f - >/dev/null <<EOF
 {"apiVersion": "faubourg.firestoned.io/v1alpha1", "kind": "Host", "metadata": {"name": "hv01"},
  "spec": {"zoneRef": "az1", "address": "$HOST_ADDR",
           "ssh": {"port": 22, "secretRef": {"name": "hv01-ssh"},
-                  "placementSecretRef": {"name": "hv01-ssh-placement"}},
+                  "placementSecretRef": {"name": "hv01-ssh-placement"}, "signatures": "PostQuantum"},
           "bootstrap": {"method": "Script"}}}
 EOF
 
@@ -256,11 +271,26 @@ if kubectl -n "$CREDS" get job bootstrap-hv01-g1 -o json | jq -e '
    .spec.template.spec.volumes | any(.name == "provider-ca" and .configMap.name == "api-ca")' >/dev/null; then
   pass "it mounts the pinned provider CA (ADR-0016)"
 else fail "the Job" "does not mount the pinned provider CA"; fi
+if kubectl -n "$CREDS" get job bootstrap-hv01-g1 -o json | jq -e '
+   .spec.template.spec.containers[0].env | any(.name == "FAUBOURG_SIGNATURES" and .value == "PostQuantum")' >/dev/null; then
+  pass "it requires hybrid post-quantum signatures (ADR-0022)"
+else fail "the Job" "does not carry the Host's signatures: PostQuantum"; fi
 eventually "the Job completes" 240 bash -c \
   "kubectl -n $CREDS get job bootstrap-hv01-g1 -o json | jq -e '.status.conditions // [] | any(.type == \"Complete\" and .status == \"True\")'"
 JOB_LOG="$(kubectl -n "$CREDS" logs job/bootstrap-hv01-g1 2>&1 || true)"
 if grep -qF "install ran for provider hv01" <<<"$JOB_LOG"; then pass "the script ran on the host, for its Provider"
 else fail "the run" "$(tail -8 <<<"$JOB_LOG")"; fi
+REPORT="$(kubectl -n "$CREDS" get pods -l job-name=bootstrap-hv01-g1 -o json \
+  | jq -r '[.items[].status.containerStatuses[]?.state.terminated | select(.exitCode == 0).message][0] // ""')"
+if [ "$(jq -r '.hostKeyAlgorithm // empty' <<<"$REPORT" 2>/dev/null)" = "$PQ" ]; then
+  pass "the host was authenticated by its hybrid key"
+else fail "the host key algorithm" "report '$REPORT'"; fi
+# The host's own log: who logged in, and with which kind of key.
+LOGINS="$(kubectl -n hosts logs hv01 2>&1 | grep -F 'Accepted publickey for ' || true)"
+if grep -qF 'for admin ' <<<"$LOGINS" && grep -qF 'for faubourg ' <<<"$LOGINS" \
+   && ! grep -qvF ' ssh2: MLDSA44-ED25519 SHA256:' <<<"$LOGINS"; then
+  pass "and both accounts logged in with hybrid keys only"
+else fail "the logins" "$(cut -d' ' -f1-9 <<<"$LOGINS")"; fi
 eventually "the Host waits for its provider" 30 phase_is Bootstrapping AwaitingProvider
 
 echo "--- the provider credential on the host"

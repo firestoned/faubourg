@@ -12,8 +12,9 @@ use faubourg_api::bootstrap::{
     ENV_ACCEPTED_HOST_KEY, ENV_ADDRESS, ENV_HOST, ENV_HOST_KEY_POLICY, ENV_KEY_EXCHANGE,
     ENV_MOVE_LISTEN, ENV_PORT, ENV_PROVIDER, ENV_PROVIDER_API_SERVER, ENV_PROVIDER_CA_SHA256,
     ENV_PROVIDER_NAMESPACE, ENV_PROVIDER_SERVICE_ACCOUNT, ENV_REVOKE_PLACEMENT, ENV_SCRIPT_SHA256,
-    KUBE_API_CA_FILE, KUBE_API_TOKEN_FILE, MOUNT_CREDENTIALS, MOUNT_KUBE_API, MOUNT_PLACEMENT,
-    MOUNT_PROVIDER_CA, MOUNT_SCRIPT, PROVIDER_CA_FILE, SCRIPT_FILE, is_fingerprint,
+    ENV_SIGNATURES, KUBE_API_CA_FILE, KUBE_API_TOKEN_FILE, MOUNT_CREDENTIALS, MOUNT_KUBE_API,
+    MOUNT_PLACEMENT, MOUNT_PROVIDER_CA, MOUNT_SCRIPT, PROVIDER_CA_FILE, SCRIPT_FILE,
+    is_fingerprint,
 };
 use faubourg_api::validation::{is_dns_label, is_dns_subdomain};
 
@@ -22,7 +23,7 @@ use faubourg_api::credentials::{
     CredentialError, KEY_CERTIFICATE, KEY_KNOWN_HOSTS, KEY_PASSPHRASE, KEY_PASSWORD,
     KEY_PRIVATE_KEY, KEY_USERNAME, SshCredentials,
 };
-use faubourg_api::host::{HostKeyPolicy, KeyExchange};
+use faubourg_api::host::{HostKeyPolicy, KeyExchange, Signatures};
 
 /// The keys of a credential Secret that are read. Nothing else in the volume is opened.
 const SECRET_KEYS: [&str; 6] = [
@@ -54,6 +55,10 @@ pub struct Config {
     /// The key exchange accepted from the host (ADR-0020). Hybrid ML-KEM only, unless the Job
     /// says `Classical`.
     pub key_exchange: KeyExchange,
+    /// The signatures accepted from the host and used by the credentials (ADR-0022). Ed25519,
+    /// ECDSA and the hybrid `ssh-mldsa44-ed25519`, unless the Job says `PostQuantum`: then
+    /// only the hybrid.
+    pub signatures: Signatures,
     /// The scoped run credential.
     pub run: SshCredentials,
     /// The privileged placement credential, when mounted.
@@ -86,6 +91,7 @@ impl std::fmt::Debug for Config {
             .field("accepted_host_key", &self.accepted_host_key)
             .field("revoke_placement", &self.revoke_placement)
             .field("key_exchange", &self.key_exchange)
+            .field("signatures", &self.signatures)
             .field("run_user", &self.run.username)
             .field(
                 "placement_user",
@@ -171,6 +177,14 @@ impl Config {
             Some("Classical") => KeyExchange::Classical,
             Some(_) => return Err(ConfigError::InvalidEnv(ENV_KEY_EXCHANGE)),
         };
+        // Absent is the default the Host did not write (ADR-0022 decision 3). Anything that is
+        // not one of the two names is refused, an empty value included: here the default is
+        // the permissive one, so a typo or a blanked variable must not read as Classical.
+        let signatures = match env(ENV_SIGNATURES).as_deref() {
+            None | Some("Classical") => Signatures::Classical,
+            Some("PostQuantum") => Signatures::PostQuantum,
+            Some(_) => return Err(ConfigError::InvalidEnv(ENV_SIGNATURES)),
+        };
 
         let run =
             credential(root, MOUNT_CREDENTIALS, "credentials")?.ok_or(ConfigError::Credential {
@@ -204,6 +218,7 @@ impl Config {
             accepted_host_key,
             revoke_placement,
             key_exchange,
+            signatures,
             run,
             placement,
             script,
@@ -396,6 +411,7 @@ mod tests {
         assert!(c.placement.is_none());
         assert!(!c.revoke_placement);
         assert_eq!(c.key_exchange, KeyExchange::PostQuantum);
+        assert_eq!(c.signatures, Signatures::Classical);
         assert_eq!(c.script, b"#!/bin/sh\n");
     }
 
@@ -411,6 +427,30 @@ mod tests {
         }
         let c = Config::load(&env(&[(ENV_KEY_EXCHANGE, "")]), &root()).unwrap();
         assert_eq!(c.key_exchange, KeyExchange::PostQuantum, "empty is absent");
+    }
+
+    /// ADR-0022 decision 3: hybrid signatures are required only when the Job says so, and a
+    /// value that is neither name is refused, never read as the permissive one.
+    #[test]
+    fn signatures_are_classical_unless_the_job_says_post_quantum() {
+        for (v, want) in [
+            ("Classical", Signatures::Classical),
+            ("PostQuantum", Signatures::PostQuantum),
+        ] {
+            let c = Config::load(&env(&[(ENV_SIGNATURES, v)]), &root()).unwrap();
+            assert_eq!(c.signatures, want, "{v}");
+            assert!(format!("{c:?}").contains(&format!("signatures: {v}")));
+        }
+        // Unlike the key exchange, empty is not absent: absent is the permissive value here.
+        for bad in ["", " ", "postquantum", "PostQuantum ", "Hybrid", "true"] {
+            assert!(
+                matches!(
+                    Config::load(&env(&[(ENV_SIGNATURES, bad)]), &root()),
+                    Err(ConfigError::InvalidEnv(ENV_SIGNATURES))
+                ),
+                "{bad:?}"
+            );
+        }
     }
 
     #[test]
@@ -441,6 +481,9 @@ mod tests {
             (ENV_REVOKE_PLACEMENT, "yes"),
             (ENV_KEY_EXCHANGE, "classical"),
             (ENV_KEY_EXCHANGE, "Any"),
+            (ENV_SIGNATURES, ""),
+            (ENV_SIGNATURES, "classical"),
+            (ENV_SIGNATURES, "Any"),
         ] {
             assert!(Config::load(&env(&[(k, v)]), &root()).is_err(), "{k}={v:?}");
         }

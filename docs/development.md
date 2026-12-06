@@ -29,7 +29,9 @@ The full rules are in
 decides every cryptographic choice: key exchange is post-quantum (hybrid ML-KEM), a classical
 algorithm is a recorded exception, and a downgrade is refused, not silent
 ([`post-quantum-cryptography.md`](https://github.com/firestoned/faubourg/blob/main/.claude/rules/post-quantum-cryptography.md),
-[ADR-0020](adr/0020-post-quantum-key-exchange.md)).
+[ADR-0020](adr/0020-post-quantum-key-exchange.md)). SSH signatures are one such exception: the
+hybrid `ssh-mldsa44-ed25519` is accepted everywhere and required only by a Host that sets
+`ssh.signatures: PostQuantum` ([ADR-0022](adr/0022-hybrid-post-quantum-ssh-signatures.md)).
 
 ## Make targets
 
@@ -90,14 +92,16 @@ with both digests and attaches it with its signature. Before publishing one:
 1. `main` is green: `make check` and `make integration`.
 2. The workspace version in `Cargo.toml` is the tag, without the `v`.
 3. **The post-quantum exception register is rechecked**
-   ([ADR-0020](adr/0020-post-quantum-key-exchange.md) decision 8). Each row of the table in
+   ([ADR-0020](adr/0020-post-quantum-key-exchange.md) decision 8,
+   [ADR-0022](adr/0022-hybrid-post-quantum-ssh-signatures.md) decision 4). Each row of the table in
    [roadmap 05, phase D](https://github.com/firestoned/faubourg/blob/main/.github/community/05-post-quantum-cryptography.md)
    is a classical mechanism kept only because an upstream offers nothing else. For each one,
    ask whether its *Revisit when* has happened:
 
     | Rows | Look at |
     | --- | --- |
-    | 3, 4 | the OpenSSH release notes, for a post-quantum signature key type, and whether russh has it |
+    | 3, 4 | whether Debian stable and an Ubuntu LTS ship OpenSSH 10.6 or later: when both do, making `signatures: PostQuantum` the default is a new ADR |
+    | 15 | whether RustCrypto's `ml-dsa` has been independently audited (its README says); whether `ssh-key` has a stable release; whether `draft-ietf-sshm-composite-sigs` changed, and whether an OpenSSH release renamed or changed `ssh-mldsa44-ed25519` (`make bootstrap-test` against the current OpenSSH shows a break) |
     | 6, 7 | the Kubernetes release notes, for ML-DSA certificates or ServiceAccount tokens |
     | 11 | Sigstore's public instance and GitHub attestations, for a post-quantum or hybrid signature |
     | 8 | the lowest banlieue release faubourg supports, and whether banlieue can require the group |
@@ -106,7 +110,7 @@ with both digests and attaches it with its signature. Before publishing one:
     | 14 | during a move, the ServerHello on the zone's move port still selects only `X25519MLKEM768` on TLS 1.3; and whether banlieue's TLS stack can sign with ML-DSA |
 
     A row whose answer changed becomes an item in roadmap 05 before the release, and its
-    accepted risk in the [threat model](security/threat-model.md) (R-21, R-23, R-25, R-26) is
+    accepted risk in the [threat model](security/threat-model.md) (R-21, R-23, R-25, R-26, R-27) is
     updated in the same change. A row that did not change needs nothing written.
 
 ## Commits

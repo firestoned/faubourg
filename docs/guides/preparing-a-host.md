@@ -15,6 +15,24 @@ qualify, Debian 12 does not). An older host is refused with `KeyExchangeRefused`
 Host sets `ssh.keyExchange: Classical`
 ([SSH credentials](ssh-credentials.md#key-exchange)).
 
+Its host key is Ed25519, ECDSA, or the hybrid post-quantum `ssh-mldsa44-ed25519`. The hybrid
+needs OpenSSH 10.6 or later, where `ssh-keygen -A` creates
+`/etc/ssh/ssh_host_mldsa44_ed25519_key` beside the other host keys. Nothing requires it unless
+the Host sets `ssh.signatures: PostQuantum`; such a Host on an older sshd is refused with
+`SignatureRefused` ([SSH credentials](ssh-credentials.md#signatures),
+[ADR-0022](../adr/0022-hybrid-post-quantum-ssh-signatures.md)).
+
+| Distribution | OpenSSH | Hybrid key exchange (9.9) | Hybrid host and credential keys (10.6) |
+| --- | --- | --- | --- |
+| Debian 12 | 9.2 | no | no |
+| Debian 13 | 10.0 | yes | no (10.6 is in backports) |
+| Ubuntu 24.04 | 9.6 | no | no |
+| Ubuntu 26.04 | 10.2 | yes | no |
+| Alpine 3.25 | 10.6 | yes | yes |
+| Fedora 45 | 10.6 | yes | yes |
+
+Check a host with `ssh -V`, or `ssh -Q key | grep mldsa44-ed25519`.
+
 ## What ends up on the host
 
 | Path | Owner and mode | Purpose |

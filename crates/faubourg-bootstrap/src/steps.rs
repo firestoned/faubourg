@@ -47,6 +47,10 @@ pub trait Remote {
     /// accepts (ADR-0020 decision 3).
     fn exchange_refused(&self, e: &Self::Error) -> bool;
 
+    /// True when an error was a signature the Host requires to be hybrid post-quantum and is
+    /// not: the host's key, or a credential's (ADR-0022 decision 3).
+    fn signature_refused(&self, e: &Self::Error) -> bool;
+
     /// True when an error was the host refusing the credential: for the run credential on a
     /// fresh host, the scoped account does not exist yet.
     fn auth_refused(&self, e: &Self::Error) -> bool;
@@ -92,6 +96,10 @@ pub enum Outcome {
     /// The host offers no key exchange, cipher or MAC the bootstrap accepts (exit 69,
     /// ADR-0020 decision 3). Nothing was authenticated.
     KeyExchangeRefused,
+    /// The Host requires hybrid post-quantum signatures and the host has no hybrid host key,
+    /// or a credential is not a hybrid key (exit 70, ADR-0022 decision 3). Nothing was
+    /// authenticated.
+    SignatureRefused,
     /// The host refused the placement credential (exit 68), typically because an earlier
     /// bootstrap revoked it (ADR-0019). Nothing was placed and nothing ran.
     PlacementRefused,
@@ -114,12 +122,13 @@ pub enum Step {
     Run,
 }
 
-/// Runs the steps. A transport error other than a refused host key or a refused key exchange
-/// is returned as `Err`.
+/// Runs the steps. A transport error other than a refused host key, a refused key exchange or
+/// a refused signature is returned as `Err`.
 pub async fn bootstrap<R: Remote>(r: &mut R, plan: &Plan) -> Result<Outcome, R::Error> {
     match steps(r, plan).await {
         Err(e) if r.refused(&e) => Ok(Outcome::HostKeyRefused),
         Err(e) if r.exchange_refused(&e) => Ok(Outcome::KeyExchangeRefused),
+        Err(e) if r.signature_refused(&e) => Ok(Outcome::SignatureRefused),
         other => other,
     }
 }
@@ -231,6 +240,8 @@ mod tests {
         AuthRefused,
         #[error("no key exchange in common")]
         NoExchange,
+        #[error("no hybrid host key")]
+        NoHybrid,
     }
 
     /// Answers commands in order and records them.
@@ -277,6 +288,10 @@ mod tests {
 
         fn exchange_refused(&self, e: &FakeError) -> bool {
             matches!(e, FakeError::NoExchange)
+        }
+
+        fn signature_refused(&self, e: &FakeError) -> bool {
+            matches!(e, FakeError::NoHybrid)
         }
 
         fn auth_refused(&self, e: &FakeError) -> bool {
@@ -546,6 +561,23 @@ mod tests {
             run(bootstrap(&mut f, &plan(placement(true, false)))).unwrap(),
             Outcome::KeyExchangeRefused
         );
+    }
+
+    /// ADR-0022 decision 3: on the first connection, and on the placement connection too.
+    #[test]
+    fn a_refused_signature_is_its_own_outcome() {
+        let mut f = Fake::new(vec![Err(FakeError::NoHybrid)]);
+        assert_eq!(
+            run(bootstrap(&mut f, &plan(None))).unwrap(),
+            Outcome::SignatureRefused
+        );
+        assert_eq!(f.calls.len(), 1, "nothing else is tried");
+        let mut f = Fake::new(vec![ok(1), Err(FakeError::NoHybrid)]);
+        assert_eq!(
+            run(bootstrap(&mut f, &plan(placement(true, false)))).unwrap(),
+            Outcome::SignatureRefused
+        );
+        assert_eq!(f.calls.len(), 2, "nothing is placed and nothing runs");
     }
 
     #[test]

@@ -152,6 +152,15 @@ spec:
                     required:
                     - name
                     type: object
+                  signatures:
+                    description: |-
+                      The signatures the bootstrap accepts: the host's key and the credentials' keys
+                      (ADR-0022 decision 3). `Classical`, the default, accepts Ed25519, ECDSA and the hybrid
+                      `ssh-mldsa44-ed25519`. `PostQuantum` refuses a host or a credential without the hybrid.
+                    enum:
+                    - Classical
+                    - PostQuantum
+                    type: string
                 required:
                 - secretRef
                 type: object

@@ -19,7 +19,9 @@
 - Post-quantum cryptography: new work never adds a classical-only key exchange, signature
   or sub-256-bit symmetric algorithm without a recorded exception. Key exchange on SSH and
   on TLS to the API server is hybrid ML-KEM, required (ADR-0020); signatures are recorded
-  exceptions; roadmap 05 has the audit and what is left.
+  exceptions, and for SSH the hybrid `ssh-mldsa44-ed25519` is accepted and required only by a
+  Host that sets `signatures: PostQuantum` (ADR-0022); roadmap 05 has the audit and what is
+  left.
 - Licenses: permissive or foundation-governed only; `cargo deny` enforces the allowlist.
 
 Full rules, adapted from banlieue and mediatore, live in `.claude/rules/`:

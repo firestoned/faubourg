@@ -8,14 +8,24 @@ establishment on every channel faubourg opens, refused instead of downgraded; po
 signatures where the protocol has them; a recorded exception everywhere else. ADD cycle per
 item.
 
-**Status: done**, released in v0.1.9 and run live 2026-12-06. Audit done 2026-12-03 against
+**Status: in progress.** Phases A to F are done, released in v0.1.9 and run live 2026-12-06.
+Phase G (ADR-0022, Accepted 2026-12-06) is implemented and not yet released or run live: the
+bootstrap accepts the hybrid SSH key type `ssh-mldsa44-ed25519` for host and credential keys,
+prefers it wherever no pin names a classical key, and requires it only for a Host that sets
+`spec.ssh.signatures: PostQuantum`. The default is still classical, a recorded exception,
+because supported stable distributions ship an OpenSSH before 10.6. What is open: phase G's
+live run, and the default, which waits on those distributions.
+
+Audit done 2026-12-03 against
 v0.1.8 (ADR-0001 … ADR-0019). ADR-0020 Accepted 2026-12-03; phase A done, phase B (SSH) done
 and run live, phase C (TLS to the Kubernetes API) done 2026-12-04 and run live, phase D's
 accepted risks written, phase E measured 2026-12-04 and recorded (ADR-0020 decision 9), the
-release recheck written and first run 2026-12-05. What stays open waits on an upstream and is
-rechecked at every release: rows 3 and 4 on russh, row 9 on GnuTLS, row 10 on `github.com`.
+release recheck written and first run 2026-12-05. What else stays open waits on an upstream
+and is rechecked at every release: rows 3 and 4 on the distributions' OpenSSH, row 9 on GnuTLS,
+row 10 on `github.com`, row 15 on an audit of `ml-dsa`.
 The audit table below is the state before ADR-0020: rows 1 and 2 are closed by phase B, row 5
-by phase C, and rows 8 to 10 are answered under phase E.
+by phase C, rows 8 to 10 are answered under phase E, and rows 3 and 4 are narrowed by phase G
+to Hosts that do not set `signatures: PostQuantum`.
 
 ## Audit: where faubourg stands (2026-12-03)
 
@@ -38,6 +48,7 @@ require it, one cannot, and every signature is classical.
 | 12 | Content pins: image digests, script and CA pins, the bootstrap-inputs hash (ADR-0009, ADR-0012, ADR-0013, ADR-0016) | SHA-256 | **Yes.** | none needed |
 | 13 | Encrypted private keys in a credential Secret | OpenSSH format: bcrypt-pbkdf and AES-256-CTR | **Yes** (symmetric) | none needed |
 | 14 | banlieue's move link between two hosts' providers, at the address `Host.spec.bootstrap.moveListen` configures (TB-9, ADR-0021) | TLS 1.3, `X25519MLKEM768` as the only group offered and accepted; peers pinned to per-move Ed25519 certificates (banlieue ADR-0127 Decision 10) | Key exchange: **yes**, required, measured on the wire 2026-12-05 (ClientHello offers only `0x11ec`, ServerHello selects it, TLS 1.3). Authentication: **no**, classical Ed25519 | banlieue; faubourg configures the address and does not open the link |
+| 15 | The code behind the hybrid SSH key type `ssh-mldsa44-ed25519` (TB-3, ADR-0022; added 2026-12-06) | russh 0.66.1 (`key-mldsa`), through `ssh-key` (a release candidate, pinned exactly by russh) and RustCrypto's `ml-dsa`; the scheme is `draft-ietf-sshm-composite-sigs`, an Internet-Draft | **Hybrid**, when a hybrid key is used: ML-DSA-44 (NIST category 2) with Ed25519, both halves verified, so never weaker than Ed25519. `ml-dsa` has never been independently audited | RustCrypto and russh; faubourg pins russh exactly and writes the offered list out |
 
 What a recorded session exposes today, on a classical exchange: a `password` credential (long
 lived), the provider's ServiceAccount token on the script's stdin (at most 24 hours,
@@ -122,13 +133,14 @@ Nothing to implement until an upstream ships. Each row becomes an accepted risk 
 
 | Row | Classical mechanism | Upstream blocker | Revisit when |
 | --- | --- | --- | --- |
-| 3, 4 | Ed25519 and ECDSA SSH user and host keys, SSH certificates | OpenSSH 10.6 enables the hybrid `ssh-mldsa44-ed25519` (experimental in 10.4); russh 0.65.4 does not implement it | russh implements `ssh-mldsa44-ed25519` |
+| 3, 4 | Ed25519 and ECDSA SSH user and host keys, SSH certificates and passwords, unless the Host sets `signatures: PostQuantum` (ADR-0022): the hybrid `ssh-mldsa44-ed25519` is accepted and preferred, not required by default | supported stable distributions ship an OpenSSH before 10.6 (Debian 13 has 10.0, with 10.6 in backports; Ubuntu 24.04 and 26.04 are older than 10.6) | Debian stable and an Ubuntu LTS ship OpenSSH 10.6; the default then flips by a new ADR |
 | 6, 7 | X.509 chains for the API server and the provider CA; ServiceAccount token signatures | Kubernetes issues no ML-DSA certificates or tokens | a Kubernetes release issues them and the rustls backend in use verifies them |
 | 11 | Cosign keyless signatures, Fulcio, Rekor, GitHub attestations | Sigstore's public instance and GitHub sign with ECDSA | Sigstore's public instance offers a post-quantum or hybrid signature |
 | 8 | Key exchange of the host provider's connection to the API server: hybrid preferred, classical fallback | banlieue decides; before v0.7.1 it is classical | banlieue can require the group, or faubourg's supported banlieue floor reaches v0.7.1 |
 | 9 | Classical key exchange to libvirtd | Debian 13's GnuTLS has no ML-KEM group | a supported distribution ships a GnuTLS with it |
 | 10 | Key exchange of the install script's download: hybrid offered, not required | `github.com` refuses a hybrid-only offer | `github.com` accepts `X25519MLKEM768` |
 | 14 | Ed25519 certificates authenticating the two ends of a move link (per move, pinned, never a CA) | rustls and aws-lc-rs offer no ML-DSA certificate for TLS; banlieue generates them | banlieue's TLS stack can sign with ML-DSA; a move's keys live only for that move, so a later break does not let a recording be decrypted |
+| 15 | Not a classical mechanism: the unaudited ML-DSA half of the hybrid SSH key type, on a release-candidate `ssh-key` and an Internet-Draft scheme (ADR-0022 decision 7). The Ed25519 half is verified as well, so the floor is the classical one of rows 3 and 4 | `ml-dsa` has no independent audit; `ssh-key` has no stable release with the key type; the draft is not an RFC, and OpenSSH renamed the type once between 10.4 and 10.6 | an audit of `ml-dsa` is published; or the draft or OpenSSH's name for the type changes, which `bootstrap-test` against a current OpenSSH would show |
 
 - [x] The accepted risks written (threat model R-21 and R-23), with R-20 for the opt-out and
       R-22 for TLS until phase C
@@ -140,9 +152,12 @@ Nothing to implement until an upstream ships. Each row becomes an accepted risk 
       again on a Debian 13 host, unchanged. Rows 6, 7 and 11: no Kubernetes release issues
       ML-DSA certificates or tokens, and Sigstore's public instance has no post-quantum
       signature, as far as their published notes say. Rows 8 and 14 unchanged
-- [ ] Rows 3 and 4 when russh implements `ssh-mldsa44-ed25519`: an ADR for accepting it as a
+- [x] Rows 3 and 4 when russh implements `ssh-mldsa44-ed25519`: an ADR for accepting it as a
       host key and a credential key (hosts need OpenSSH 10.6; Debian 13 ships 10.0), then
-      `Preferred` in `ssh.rs`, the key checks in `faubourg-api`, and the guides
+      `Preferred` in `ssh.rs`, the key checks in `faubourg-api`, and the guides. russh 0.66
+      has it: ADR-0022 (2026-12-06) accepts the hybrid for host and credential keys, prefers
+      it where no pin names a classical key, and lets a Host require it. Built under phase G.
+      The rows stay in the register for Hosts that do not require it
 
 ### E. What faubourg configures or depends on (rows 8, 9, 10)
 
@@ -178,6 +193,64 @@ Nothing to implement until an upstream ships. Each row becomes an accepted risk 
       TB-7, §7 hardening, R-22 closed, R-24 added
 - [x] README status table row
 - [x] This board row to done, once the live run is (2026-12-06)
+- [x] The board row back to in progress with ADR-0022 (2026-12-06), until phase G's live run
+- [x] Dependabot: `ml-dsa` in the reviewed crypto group of `.github/dependabot.yml`, beside
+      `ml-kem` and `ssh-key`
+
+### G. SSH: hybrid ML-DSA signatures (rows 3, 4 and 15)
+
+Measured before deciding, 2026-12-06: OpenSSH 10.6's `ssh-keygen -A` creates a hybrid host key
+beside the classical ones and sshd lists it last, so which key a host presents is the
+client's choice; Debian 13 ships OpenSSH 10.0 (10.6 in backports), Ubuntu 24.04 and 26.04 ship
+older ones than 10.6, Alpine 3.25 and Fedora 45 ship 10.6; russh 0.66.1 builds in this
+workspace with one new crate, `ml-dsa`, `ring` still its only backend, and no RSA or DSA crate.
+
+- [x] ADR-0022: the hybrid `ssh-mldsa44-ed25519` accepted as a host key and a credential key;
+      what the client offers follows what is pinned; `spec.ssh.signatures: PostQuantum` to
+      require it; the default stays `Classical` as a recorded exception; amendment notes on
+      ADR-0006, ADR-0010 and ADR-0020
+- [x] russh 0.66.1, pinned exactly, with its features written out (`ring`, `kex-mlkem`,
+      `cipher-aes-ctr`, `cipher-aes-gcm`, `key-ecdsa`, `key-encryption`, `key-mldsa`), so
+      the feature list is all the client can negotiate: no RSA, DSA, finite-field or
+      NIST-curve exchange, SHA-1 or CBC. `ssh-mldsa87-p384` is not offered: no OpenSSH release
+      has it
+- [x] Accept: the hybrid as a host key and as the run and placement credentials' key, plain
+      or passphrase-encrypted; the placement step authorizes a hybrid run key. RSA still
+      refused
+- [x] Prefer, without breaking a pin: with `knownHosts`, only the algorithms of the keys
+      listed for the host, the hybrid first; on first use the hybrid first; with a pinned
+      fingerprint the classical algorithms first and the hybrid on a mismatch
+- [x] Require: `spec.ssh.signatures: PostQuantum`, `make crds`. A host without a hybrid host
+      key, a password, a classical key or a certificate signed by a classical authority is
+      its own outcome: exit 70 and the Host reason `SignatureRefused`, failing the Job at
+      once. The default is not written, so no existing Host's inputs change. No condition
+      flags a Host that accepts classical signatures (ADR-0022 decision 4)
+- [x] The accepted host key algorithm in the bootstrap's log and termination message
+      (`hostKeyAlgorithm`)
+- [x] The requirement does not depend on the image's version: for a Host that requires the
+      hybrid, the controller counts a run as succeeded only when it reports the hybrid host
+      key algorithm, so a bootstrap image from before ADR-0022 fails the Host with
+      `SignatureRefused` instead of bootstrapping it over classical keys
+- [x] `bootstrap-test` against OpenSSH 10.6: the test host moves to Alpine 3.25, which has
+      both kinds of host key; hybrid keys are generated in that image, since no runner's own
+      `ssh-keygen` has the type. `e2e-test`'s host is hybrid end to end, with `signatures:
+      PostQuantum`; `controller-test` covers the Job's environment and the CRD's refusal of
+      an unknown value
+- [x] Docs: `docs/guides/ssh-credentials.md` (key types, a hybrid credential, pinning the
+      hybrid host key, `signatures`, `SignatureRefused`), `docs/guides/preparing-a-host.md`
+      (which distributions have OpenSSH 10.6), the upgrade notes in
+      `docs/guides/installing.md`, `docs/reference/api.md`, the README status table
+- [ ] Live: one host with a hybrid host key and hybrid credentials, `signatures: PostQuantum`
+- [ ] The default flips to `PostQuantum` when Debian stable and an Ubuntu LTS ship OpenSSH
+      10.6: a new ADR, and an upgrade note for every Host that then needs a hybrid key or an
+      explicit `signatures: Classical`
+
+Rechecked at each release (step 3 of *Releasing* in `docs/development.md`):
+
+- rows 3 and 4: whether Debian stable and an Ubuntu LTS ship OpenSSH 10.6 or later;
+- row 15: whether `ml-dsa` has been independently audited, whether `ssh-key` has a stable
+  release, and whether the composite-signature draft, or OpenSSH's name for the key type,
+  changed.
 
 ## Out of scope
 

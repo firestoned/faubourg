@@ -37,13 +37,13 @@ updates:
       # and both crypto backends (ADR-0020). Reviewed in one PR, on their own, with roadmap
       # 05's inventory rechecked: `make check` fails if a bump widens what faubourg offers.
       crypto:
-        patterns: ["russh", "russh-*", "ssh-key", "rustls", "rustls-*", "hyper-rustls", "aws-lc-*", "ring", "ml-kem"]
+        patterns: ["russh", "russh-*", "ssh-key", "rustls", "rustls-*", "hyper-rustls", "aws-lc-*", "ring", "ml-kem", "ml-dsa"]
       # Everything else in one PR. Majors are included deliberately: cargo
       # treats a 0.x -> 0.y bump as major, so a minor/patch-only group would
       # leave most pre-1.0 crates as individual PRs.
       cargo:
         patterns: ["*"]
-        exclude-patterns: ["kube", "kube-*", "k8s-openapi", "russh", "russh-*", "ssh-key", "rustls", "rustls-*", "hyper-rustls", "aws-lc-*", "ring", "ml-kem"]
+        exclude-patterns: ["kube", "kube-*", "k8s-openapi", "russh", "russh-*", "ssh-key", "rustls", "rustls-*", "hyper-rustls", "aws-lc-*", "ring", "ml-kem", "ml-dsa"]
 
   # Base images, pinned by digest: the controller and bootstrap images, and the test sshd host.
   - package-ecosystem: "docker"

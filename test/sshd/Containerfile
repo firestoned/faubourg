@@ -6,7 +6,12 @@
 #   run.pub        the scoped account `faubourg`, which gets no sudo rule from this image (a
 #                  test deletes the account to make a fresh host; placement recreates it)
 #   placement.pub  `admin`, with passwordless sudo, and root
-FROM docker.io/library/alpine:3.24@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf
+#
+# Alpine 3.25 for its OpenSSH 10.6: `ssh-keygen -A` also makes a hybrid ssh-mldsa44-ed25519 host
+# key, beside the Ed25519, ECDSA and RSA ones, and its ssh-keygen is the one the tests run (in a
+# container of this image) to make and fingerprint hybrid keys, which an older runner's cannot
+# (ADR-0022).
+FROM docker.io/library/alpine:3.25@sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25dce5f78bc
 RUN apk add --no-cache openssh-server sudo shadow \
  && ssh-keygen -A \
  && adduser -D -s /bin/sh faubourg && adduser -D -s /bin/sh admin \

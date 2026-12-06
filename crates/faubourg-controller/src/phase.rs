@@ -52,6 +52,10 @@ pub const REASON_PLACEMENT_REFUSED: &str = "PlacementRefused";
 /// OpenSSH before 9.9, without the hybrid ML-KEM exchange (ADR-0020 decision 3). Nothing was
 /// authenticated.
 pub const REASON_KEY_EXCHANGE_REFUSED: &str = "KeyExchangeRefused";
+/// Reason: the Host requires hybrid post-quantum signatures and the host has no hybrid host
+/// key (typically an OpenSSH before 10.6), or a credential is not a hybrid key (ADR-0022
+/// decision 3). Nothing was authenticated.
+pub const REASON_SIGNATURE_REFUSED: &str = "SignatureRefused";
 /// Reason: the Host's `AvailabilityZone` does not exist.
 pub const REASON_ZONE_NOT_FOUND: &str = "ZoneNotFound";
 /// Reason: the Host's `AvailabilityZone` is refused by its own validation (ADR-0004).
@@ -96,6 +100,12 @@ pub enum JobFailure {
     PlacementRefused,
     /// The host offers no key exchange, cipher or MAC the bootstrap accepts (ADR-0020).
     KeyExchangeRefused,
+    /// The Host requires hybrid signatures and the host's key or a credential is not one
+    /// (ADR-0022).
+    SignatureRefused,
+    /// The Host requires hybrid signatures and its Job succeeded without reporting a hybrid
+    /// host key: a bootstrap image from before ADR-0022 does not enforce the requirement.
+    SignatureUnconfirmed,
     /// Anything else: an unreachable host, a refused login, a non-zero script exit.
     Other,
 }
@@ -180,6 +190,22 @@ pub fn decide(o: &Observed<'_>) -> Decision {
                 "the host's sshd offers no key exchange or cipher faubourg accepts; nothing was \
                  authenticated. Upgrade it to OpenSSH 9.9 or later (mlkem768x25519-sha256), or \
                  set spec.ssh.keyExchange to Classical",
+            ),
+            JobState::Failed(JobFailure::SignatureRefused) => decision(
+                HostPhase::Failed,
+                REASON_SIGNATURE_REFUSED,
+                "spec.ssh.signatures is PostQuantum and the host's key or a credential is not a \
+                 hybrid ssh-mldsa44-ed25519 key; nothing was authenticated. Give the host a \
+                 hybrid host key (OpenSSH 10.6 or later) and make the run and placement \
+                 credentials hybrid keys, or set spec.ssh.signatures to Classical",
+            ),
+            JobState::Failed(JobFailure::SignatureUnconfirmed) => decision(
+                HostPhase::Failed,
+                REASON_SIGNATURE_REFUSED,
+                "spec.ssh.signatures is PostQuantum and the bootstrap Job succeeded without \
+                 confirming a hybrid ssh-mldsa44-ed25519 host key, so the run does not count. \
+                 The bootstrap image is probably older than the controller and does not \
+                 enforce signatures: configure a bootstrap image that does, then delete the Job",
             ),
             JobState::Failed(JobFailure::HostKeyRefused) => decision(
                 HostPhase::Failed,
@@ -323,7 +349,7 @@ mod tests {
         Some(HostPhase::Degraded),
         Some(HostPhase::Failed),
     ];
-    const ALL_JOBS: [JobState; 10] = [
+    const ALL_JOBS: [JobState; 12] = [
         JobState::Absent,
         JobState::Running,
         JobState::Succeeded,
@@ -333,6 +359,8 @@ mod tests {
         JobState::Failed(JobFailure::ProviderCaUnpinned),
         JobState::Failed(JobFailure::PlacementRefused),
         JobState::Failed(JobFailure::KeyExchangeRefused),
+        JobState::Failed(JobFailure::SignatureRefused),
+        JobState::Failed(JobFailure::SignatureUnconfirmed),
         JobState::Failed(JobFailure::Other),
     ];
     const ALL_HEALTH: [ProviderHealth; 6] = [
@@ -555,6 +583,49 @@ mod tests {
         assert_eq!(d.reason, REASON_KEY_EXCHANGE_REFUSED);
         assert!(d.message.contains("OpenSSH 9.9"), "{}", d.message);
         assert!(d.message.contains("keyExchange"), "{}", d.message);
+    }
+
+    /// ADR-0022 decision 3: the refusal is its own outcome, and the message names both ways
+    /// out.
+    #[test]
+    fn a_refused_signature_has_its_own_reason_and_says_how_to_fix_it() {
+        let d = run(
+            &script(),
+            Some(HostPhase::Bootstrapping),
+            JobState::Failed(JobFailure::SignatureRefused),
+            ProviderHealth::Missing,
+        );
+        assert_eq!(d.phase, HostPhase::Failed);
+        assert_eq!(d.reason, REASON_SIGNATURE_REFUSED);
+        assert_eq!(d.reason, "SignatureRefused");
+        for needle in [
+            "ssh-mldsa44-ed25519",
+            "OpenSSH 10.6",
+            "credentials",
+            "spec.ssh.signatures to Classical",
+        ] {
+            assert!(d.message.contains(needle), "{needle}: {}", d.message);
+        }
+    }
+
+    /// A success the bootstrap did not confirm is the same refusal, with what to do about it.
+    #[test]
+    fn an_unconfirmed_signature_is_refused_and_names_the_image() {
+        let d = run(
+            &script(),
+            Some(HostPhase::Bootstrapping),
+            JobState::Failed(JobFailure::SignatureUnconfirmed),
+            ProviderHealth::Healthy,
+        );
+        assert_eq!(d.phase, HostPhase::Failed);
+        assert_eq!(d.reason, REASON_SIGNATURE_REFUSED);
+        for needle in [
+            "ssh-mldsa44-ed25519",
+            "bootstrap image is probably older than the controller",
+            "delete the Job",
+        ] {
+            assert!(d.message.contains(needle), "{needle}: {}", d.message);
+        }
     }
 
     #[test]

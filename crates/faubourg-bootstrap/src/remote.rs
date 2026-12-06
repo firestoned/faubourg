@@ -38,13 +38,15 @@ mv -f \"$t\" /etc/sudoers.d/faubourg";
 
 /// Creates the scoped run account if it is missing and authorizes the run key for it
 /// (ADR-0010 decision 6, amended). Reads two lines on stdin: the account name and the run
-/// credential's public key (`<type> <blob>`). Both are checked again here, so a malformed line
-/// changes nothing. The account gets no password (`*`), so only a key can log in to it; any
+/// credential's public key (`<type> <blob>`), of a type ADR-0022 decision 1 accepts. Both are
+/// checked again here, so a malformed line changes nothing. Nothing assumes a short line: a
+/// hybrid `ssh-mldsa44-ed25519` line is about 1850 bytes, read whole by `read`, matched whole
+/// by `grep -F` and written whole by `printf`. The account gets no password (`*`), so only a key can log in to it; any
 /// other line of the key's blob is replaced, every other key is kept.
 const PLACE_ACCOUNT_PROGRAM: &str = "set -eu; PATH=/usr/sbin:/usr/bin:/sbin:/bin; umask 077; \
 IFS= read -r u; IFS= read -r k; \
 case \"$u\" in \"\"|-*|*[!a-z0-9_-]*) exit 2 ;; esac; \
-case \"$k\" in \"ssh-ed25519 \"*|\"ecdsa-sha2-nistp256 \"*|\"ecdsa-sha2-nistp384 \"*|\"ecdsa-sha2-nistp521 \"*) ;; *) exit 2 ;; esac; \
+case \"$k\" in \"ssh-mldsa44-ed25519 \"*|\"ssh-ed25519 \"*|\"ecdsa-sha2-nistp256 \"*|\"ecdsa-sha2-nistp384 \"*|\"ecdsa-sha2-nistp521 \"*) ;; *) exit 2 ;; esac; \
 b=$(printf %s \"$k\" | awk \"{print \\$2}\"); [ -n \"$b\" ] || exit 2; \
 command -v useradd >/dev/null && command -v usermod >/dev/null || exit 4; \
 id \"$u\" >/dev/null 2>&1 || useradd --system --create-home --shell /bin/sh \"$u\"; \
@@ -204,6 +206,8 @@ mod tests {
         for must in [
             "*[!a-z0-9_-]*) exit 2",
             "\"ssh-ed25519 \"*",
+            "\"ssh-mldsa44-ed25519 \"*",
+            "\"ecdsa-sha2-nistp256 \"*|\"ecdsa-sha2-nistp384 \"*|\"ecdsa-sha2-nistp521 \"*) ;; *) exit 2",
             "useradd --system --create-home",
             "usermod -p \"*\"",
             "chmod 0600",
@@ -215,6 +219,34 @@ mod tests {
             account_input("faubourg", "ssh-ed25519 AAAAblob"),
             b"faubourg\nssh-ed25519 AAAAblob\n"
         );
+    }
+
+    /// ADR-0022 decision 1: the hybrid's public line is accepted for the run account, and no
+    /// other new type is (not `ssh-mldsa87-p384`, not RSA).
+    #[test]
+    fn the_account_program_accepts_the_hybrid_key_type_and_no_other_new_one() {
+        let case = PLACE_ACCOUNT_PROGRAM
+            .split("case \"$k\" in ")
+            .nth(1)
+            .and_then(|rest| rest.split(") ;;").next())
+            .unwrap();
+        let types: Vec<&str> = case.split('|').collect();
+        assert_eq!(
+            types,
+            [
+                "\"ssh-mldsa44-ed25519 \"*",
+                "\"ssh-ed25519 \"*",
+                "\"ecdsa-sha2-nistp256 \"*",
+                "\"ecdsa-sha2-nistp384 \"*",
+                "\"ecdsa-sha2-nistp521 \"*",
+            ]
+        );
+        // A real hybrid line is long; it goes on stdin whole, and its blob is still field two.
+        let blob = "A".repeat(1820);
+        let line = format!("ssh-mldsa44-ed25519 {blob}");
+        let input = account_input("faubourg", &line);
+        assert_eq!(input.len(), "faubourg\n".len() + line.len() + 1);
+        assert_eq!(key_blob(&line), Some(blob.as_str()));
     }
 
     #[test]

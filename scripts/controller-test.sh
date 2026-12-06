@@ -240,6 +240,22 @@ eventually "allowing it is a changed input: a new Job" 60 jobs_are hv01 "job.bat
 eventually "which is admitted asking for Classical" 5 kex_is bootstrap-hv01-g4 Classical
 eventually "and the Host says so: WeakKeyExchange" 30 weak_kex hv01
 
+echo "--- hybrid signatures are required only by the Host that asks for them (ADR-0022)"
+sigs_is() { # job, value: FAUBOURG_SIGNATURES in the Job is that value ("" when absent)
+  kubectl -n "$CREDS" get job "$1" -o json | jq -e --arg v "$2" '
+    (.spec.template.spec.containers[0].env // [] | map(select(.name == "FAUBOURG_SIGNATURES"))[0].value // "") == $v' >/dev/null
+}
+eventually "by default the Job does not name its signatures" 5 sigs_is bootstrap-hv01-g4 ""
+if kubectl patch host hv01 --type=merge -p '{"spec": {"ssh": {"signatures": "Ed25519"}}}' >/dev/null 2>&1; then
+  fail "the CRD refuses unknown signatures" "they were accepted"
+else
+  pass "the CRD refuses unknown signatures"
+fi
+kubectl patch host hv01 --type=merge -p '{"spec": {"ssh": {"signatures": "PostQuantum"}}}' >/dev/null
+eventually "requiring them is a changed input: a new Job" 60 jobs_are hv01 "job.batch/bootstrap-hv01-g5 "
+eventually "which is admitted asking for PostQuantum" 5 sigs_is bootstrap-hv01-g5 PostQuantum
+eventually "and still asking for the Classical exchange" 5 kex_is bootstrap-hv01-g5 Classical
+
 echo "--- a bootstrapped Host switched to None keeps a valid Provider (ADR-0011, amended)"
 SPEC_MANAGER=faubourg.firestoned.io/host-provider-spec
 LABEL_MANAGER=faubourg.firestoned.io/host-controller
@@ -443,6 +459,7 @@ libvirt_job_mints_nothing() {
     && jq -e '.spec.template.spec.containers[0].env | all(.name | startswith("FAUBOURG_PROVIDER") | not)' \
       <<<"$j" >/dev/null
 }
+eventually "another Host's Job names no signatures (ADR-0022)" 5 sigs_is bootstrap-kvm01-g1 ""
 if libvirt_job_mints_nothing; then pass "and it mints nothing: no API access, no provider variables"
 else fail "the libvirt Job" "carries API access or provider variables"; fi
 kubectl delete host kvm01 >/dev/null
@@ -649,7 +666,7 @@ fi
 
 echo "--- deleting a Host deletes its Job"
 kubectl delete host hv01 --wait=true >/dev/null
-eventually "the Job is garbage collected" 60 bash -c "! kubectl -n $CREDS get job bootstrap-hv01-g4"
+eventually "the Job is garbage collected" 60 bash -c "! kubectl -n $CREDS get job bootstrap-hv01-g5"
 if kubectl -n "$BANLIEUE" get provider hv01 >/dev/null 2>&1; then pass "the Provider is kept"
 else fail "the Provider" "was deleted with its Host"; fi
 

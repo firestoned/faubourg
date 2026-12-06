@@ -183,6 +183,25 @@ a time and a new pod waits for the Lease.
       host's install, and needs an install script that knows the version 2 credential bundle
       and banlieue v0.7.2 or later on the host ([concepts](../concepts.md)).
 
+!!! warning "Upgrading from v0.1.9 or earlier"
+
+    - **Upgrading runs nothing on a host.** No Host's bootstrap inputs change, and every Host
+      keeps the keys and pins it has ([ADR-0022](../adr/0022-hybrid-post-quantum-ssh-signatures.md)).
+    - **The hybrid post-quantum SSH key type `ssh-mldsa44-ed25519` is now accepted**, as a host
+      key and as a credential key, beside Ed25519 and ECDSA. It needs OpenSSH 10.6 or later. A
+      Host pinned to a classical host key keeps using that key, also after its host gains a
+      hybrid one, until you pin the hybrid key
+      ([SSH credentials](ssh-credentials.md#pinning-the-hybrid-host-key)).
+    - **A first-use Host on an OpenSSH 10.6 host is now pinned by the hybrid key.** Under
+      `hostKeyPolicy: TrustOnFirstUse` with nothing accepted yet, the bootstrap asks for the
+      hybrid host key first, so `status.acceptedHostKey` is that key's fingerprint, not the
+      Ed25519 one. A fingerprint already recorded is unchanged.
+    - **New in the file:** the `Host` field `ssh.signatures`. The default, `Classical`, accepts
+      classical and hybrid keys and is not written. `PostQuantum` accepts only hybrid keys from
+      the host and in its credentials, and fails the Host with `SignatureRefused` otherwise.
+      Setting it re-runs that host's install. Until a Host sets it, that host's SSH
+      authentication may be classical.
+
 Upgrading to a release with [ADR-0013](../adr/0013-script-content-pinned-and-rolled-out.md)
 (v0.1.2) changes every Host's bootstrap inputs once, so each bootstrapped host re-runs its install
 once, one at a time ([Changing the script](preparing-a-host.md#changing-the-script)).
