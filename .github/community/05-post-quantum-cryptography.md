@@ -27,6 +27,34 @@ The audit table below is the state before ADR-0020: rows 1 and 2 are closed by p
 by phase C, rows 8 to 10 are answered under phase E, and rows 3 and 4 are narrowed by phase G
 to Hosts that do not set `signatures: PostQuantum`.
 
+## Update, 2026-12-07: what is left
+
+One item can be done now. Everything else waits on an upstream and is looked at again at each
+release (step 3 of *Releasing* in `docs/development.md`).
+
+**To do**
+
+- Phase G's live run: one real host with a hybrid host key and hybrid credentials, and
+  `signatures: PostQuantum` on its Host. The host needs OpenSSH 10.6, which on Debian 13 comes
+  from backports. This is the only item that keeps this roadmap in progress.
+
+**Waiting on an upstream**
+
+| Item | Waiting for |
+| --- | --- |
+| `PostQuantum` as the default for SSH signatures (rows 3, 4) | Debian stable and an Ubuntu LTS ship OpenSSH 10.6; then a new ADR |
+| The hybrid group required to libvirtd (row 9) | a supported distribution's GnuTLS has an ML-KEM group |
+| The hybrid group required for the install script's download (row 10) | `github.com` accepts `X25519MLKEM768` |
+| Kubernetes API certificates and ServiceAccount tokens (rows 6, 7) | Kubernetes issues ML-DSA certificates or tokens |
+| Image and release signing (row 11) | Sigstore's public instance and GitHub offer a post-quantum or hybrid signature |
+| The certificates of a move link (row 14) | banlieue's TLS stack can sign with ML-DSA |
+| The host provider's link to the API server (row 8) | banlieue can require the group, or the supported banlieue floor reaches v0.7.1 |
+| The hybrid signature's own caveats (row 15) | an independent audit of `ml-dsa`, a stable `ssh-key`, a settled composite draft |
+
+Done, and not in this list: key exchange. Every connection faubourg opens (SSH to a host, TLS
+to the Kubernetes API) requires hybrid ML-KEM, released in v0.1.9 and run live 2026-12-06. Their
+authentication is still classical, except SSH to a Host that sets `signatures: PostQuantum`.
+
 ## Audit: where faubourg stands (2026-12-03)
 
 faubourg is not post-quantum today. One channel can negotiate a hybrid exchange but does not

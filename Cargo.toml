@@ -68,7 +68,7 @@ russh = { version = "=0.66.1", default-features = false, features = ["ring", "ke
 # TLS to the Kubernetes API (ADR-0020 decision 6): kube's rustls on aws-lc-rs, the only rustls
 # backend with X25519MLKEM768. faubourg-api's `tls` module builds the provider both binaries
 # install, which offers that group and nothing classical.
-rustls = { version = "0.23.27", default-features = false, features = ["aws_lc_rs", "std"] }
+rustls = { version = "0.23.48", default-features = false, features = ["aws_lc_rs", "std"] }
 
 [workspace.lints.rust]
 unsafe_code = "forbid"
