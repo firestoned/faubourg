@@ -33,6 +33,12 @@ algorithm is a recorded exception, and a downgrade is refused, not silent
 hybrid `ssh-mldsa44-ed25519` is accepted everywhere and required only by a Host that sets
 `ssh.signatures: PostQuantum` ([ADR-0022](adr/0022-hybrid-post-quantum-ssh-signatures.md)).
 
+Another decides when a crate is worth declaring: one faubourg would use under 500 lines of is
+not added, and the code comes from `std`, a dependency already kept, or is written or copied in.
+Cryptography, code that needs `unsafe` and interface types are never inlined
+([`dependencies.md`](https://github.com/firestoned/faubourg/blob/main/.claude/rules/dependencies.md),
+[ADR-0023](adr/0023-small-dependency-use-is-inlined.md)).
+
 ## Make targets
 
 Every CI job calls a Make target, so everything runs the same locally.

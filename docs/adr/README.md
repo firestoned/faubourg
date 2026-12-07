@@ -27,3 +27,4 @@
 | [0020](0020-post-quantum-key-exchange.md) | Key exchange is post-quantum, refused instead of downgraded | Accepted (amended 2026-12-04: links faubourg does not open; decision 8 amended by ADR-0022) |
 | [0021](0021-a-host-opts-in-to-moves.md) | A Host opts in to moves through its bootstrap | Accepted |
 | [0022](0022-hybrid-post-quantum-ssh-signatures.md) | Hybrid post-quantum SSH keys are accepted, and a Host can require them | Accepted |
+| [0023](0023-small-dependency-use-is-inlined.md) | Code used from a dependency is inlined when it is under 500 lines | Accepted |

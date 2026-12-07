@@ -1007,7 +1007,7 @@ dependencies = [
  "banlieue-api",
  "clap",
  "faubourg-api",
- "futures",
+ "futures-core",
  "k8s-openapi",
  "kube",
  "serde",
