@@ -47,3 +47,13 @@ gain `keyExchange`, `PostQuantum` by default: the bootstrap accepts only the hyb
 exchange from the host, and `Classical` is an explicit opt-out flagged by a `WeakKeyExchange`
 condition. The keys of decision 2 stay Ed25519 or ECDSA: classical signatures, with no
 post-quantum type in OpenSSH yet, recorded as an accepted risk in the threat model.
+
+*Amended 2026-12-06 by [ADR-0022](0022-hybrid-post-quantum-ssh-signatures.md):* the
+`privateKey` of decision 2 may also be the hybrid `ssh-mldsa44-ed25519` (ML-DSA-44 with
+Ed25519, OpenSSH 10.6 or later), for the run credential and the placement credential. A Host's
+`ssh` settings gain `signatures`, `Classical` by default: Ed25519, ECDSA and hybrid keys are all
+accepted. `PostQuantum` accepts only a hybrid host key and hybrid credential keys; a password, a
+classical key or a certificate signed by a classical authority then fails the Host with
+`SignatureRefused`. The default stays classical because supported stable distributions ship an
+OpenSSH before 10.6: the recorded exception of the note above, narrowed to Hosts that do not
+set `PostQuantum`.

@@ -32,9 +32,12 @@ use crate::drain::{CONDITION_DRAINED, Drained};
 use crate::health::ProviderHealth;
 use crate::job::{
     BootstrapConfig, JobError, LABEL_REBOOTSTRAP, bootstrap_job_for, job_generation, job_inputs,
-    job_state, owned_by, reported_host_key, with_provider_identity,
+    job_state, job_state_unverified, owned_by, reported_host_key, success_observed,
+    with_provider_identity,
 };
-use crate::phase::{Decision, JobState, Observed, REASON_AWAITING_JOB, ZoneState, decide};
+use crate::phase::{
+    Decision, JobFailure, JobState, Observed, REASON_AWAITING_JOB, ZoneState, decide,
+};
 use crate::provider::{
     REASON_AWAITING_IDENTITY, identity_ready, labels_body, migrated_spec_body,
     provider_service_account, spec_body,
@@ -160,7 +163,7 @@ pub fn plan(w: &World<'_>) -> Result<Plan, NotPersisted> {
         .copied()
         .filter(|j| want.is_some() && job_inputs(j) == want.as_deref())
         .max_by_key(|j| job_generation(j));
-    let job = current.map_or(JobState::Absent, |j| job_state(j, w.pods));
+    let job = current_state(host, want.as_deref(), current, w.pods);
     let Progress {
         bootstrapped_inputs,
         rebootstrap,
@@ -251,6 +254,29 @@ pub fn plan(w: &World<'_>) -> Result<Plan, NotPersisted> {
         apply_provider_spec,
         backend: backend.ok(),
     })
+}
+
+/// The current Job's state, `Absent` without one. Its hybrid host key (ADR-0022 decision 3) may have been confirmed
+/// on an earlier reconcile and its pod collected since: the Host's status holds these inputs as
+/// bootstrapped, which only a confirmed success writes, and no pod of the Job that exited 0 is
+/// left to read. That success stands. A pod that is there and does not confirm is never
+/// overridden.
+fn current_state(host: &Host, want: Option<&str>, current: Option<&Job>, pods: &[Pod]) -> JobState {
+    let Some(current) = current else {
+        return JobState::Absent;
+    };
+    let recorded = host
+        .status
+        .as_ref()
+        .and_then(|s| s.bootstrapped_inputs.as_deref());
+    match job_state(current, pods) {
+        JobState::Failed(JobFailure::SignatureUnconfirmed)
+            if want.is_some() && recorded == want && !success_observed(current, pods) =>
+        {
+            JobState::Succeeded
+        }
+        state => state,
+    }
 }
 
 /// A first-use key is pinned from the Host's own succeeded Job (ADR-0010 decision 8), and a
@@ -497,10 +523,12 @@ fn progress(
     let hold = (rebootstrap && job == JobState::Absent)
         .then(|| rollout(w.fleet, uid, w.cfg.max_rebootstraps))
         .flatten();
-    let bootstrapped_inputs = if job == JobState::Succeeded {
-        want.map(str::to_string)
-    } else {
-        recorded
+    let bootstrapped_inputs = match job {
+        JobState::Succeeded => want.map(str::to_string),
+        // A run of these inputs that confirmed nothing takes back an earlier record of them,
+        // so that record cannot vouch for this run once its pod is gone (ADR-0022).
+        JobState::Failed(JobFailure::SignatureUnconfirmed) if recorded.as_deref() == want => None,
+        _ => recorded,
     };
     Progress {
         bootstrapped_inputs,
@@ -577,7 +605,7 @@ fn rollout(fleet: &[Job], uid: &str, max: u32) -> Option<Hold> {
     });
     let mut running = 0usize;
     for j in others {
-        match job_state(j, &[]) {
+        match job_state_unverified(j) {
             JobState::Failed(_) => return Some(Hold::Halted),
             JobState::Running => running += 1,
             JobState::Succeeded | JobState::Absent => {}
@@ -693,16 +721,19 @@ fn condition(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::job::{ANNOTATION_INPUTS, EXIT_SCRIPT_DRIFT, bootstrap_job, job_name};
+    use crate::job::{
+        ANNOTATION_INPUTS, EXIT_SCRIPT_DRIFT, EXIT_SIGNATURE_REFUSED, bootstrap_job, job_name,
+    };
     use crate::phase::{REASON_AWAITING_PROVIDER, REASON_PROVIDER_UNREACHABLE};
     use crate::phase::{
         REASON_JOB_FAILED, REASON_JOB_RUNNING, REASON_PROVIDER_AMBIGUOUS, REASON_PROVIDER_HEALTHY,
-        REASON_SCRIPT_DRIFT, REASON_ZONE_NOT_FOUND, REASON_ZONE_UNSUPPORTED,
+        REASON_SCRIPT_DRIFT, REASON_SIGNATURE_REFUSED, REASON_ZONE_NOT_FOUND,
+        REASON_ZONE_UNSUPPORTED,
     };
     use faubourg_api::host::Maintenance;
     use faubourg_api::host::{
         BootstrapMethod, BootstrapSpec, DEFAULT_SCRIPT_KEY, HostKeyPolicy, HostSpec, ScriptRef,
-        ScriptSourceKind, SecretName, SshSpec,
+        ScriptSourceKind, SecretName, Signatures, SshSpec,
     };
     use faubourg_api::policy::PinnedScript;
     use faubourg_api::zone::ProviderClassRef;
@@ -757,6 +788,7 @@ mod tests {
                     host_key_policy: HostKeyPolicy::Strict,
                     revoke_after_bootstrap: false,
                     key_exchange: KeyExchange::PostQuantum,
+                    signatures: Signatures::Classical,
                 }),
                 bootstrap: BootstrapSpec::default(),
                 cordoned: false,
@@ -984,6 +1016,217 @@ mod tests {
         assert_eq!(p.decision.reason, REASON_JOB_FAILED);
     }
 
+    // ----- a required hybrid signature is confirmed by the run (ADR-0022 decision 3) --------
+
+    const HYBRID: &str = "ssh-mldsa44-ed25519";
+
+    /// A first-use Host that requires hybrid signatures, its Provider healthy, its Job
+    /// complete.
+    fn post_quantum(generation: i64) -> Fixture {
+        let mut h = host(generation);
+        let ssh = h.spec.ssh.as_mut().unwrap();
+        ssh.signatures = Signatures::PostQuantum;
+        ssh.host_key_policy = HostKeyPolicy::TrustOnFirstUse;
+        let mut f = Fixture::new(h);
+        f.providers = vec![provider("hv01", true)];
+        f.jobs = vec![job_for(&f.host, "j1", &["Complete"])];
+        f
+    }
+
+    fn report(algorithm: Option<&str>) -> String {
+        match algorithm {
+            Some(a) => format!("{{\"hostKey\":\"{FP}\",\"hostKeyAlgorithm\":\"{a}\"}}"),
+            None => format!("{{\"hostKey\":\"{FP}\"}}"),
+        }
+    }
+
+    #[test]
+    fn a_post_quantum_host_is_ready_when_the_run_confirms_a_hybrid_host_key() {
+        let mut f = post_quantum(1);
+        f.pods = vec![reported("j1", &report(Some(HYBRID)))];
+        let p = f.plan();
+        assert_eq!(p.decision.phase, HostPhase::Ready, "{:?}", p.decision);
+        assert_eq!(p.status.accepted_host_key.as_deref(), Some(FP));
+        assert_eq!(
+            p.status.bootstrapped_inputs.as_deref(),
+            job_inputs(&f.jobs[0])
+        );
+        assert_eq!(
+            bootstrap_current(&p),
+            Some(("True", REASON_BOOTSTRAP_CURRENT))
+        );
+    }
+
+    /// The fail-open this closes: a bootstrap image from before ADR-0022 ignores
+    /// `FAUBOURG_SIGNATURES`, authenticates a classical host and exits 0.
+    #[test]
+    fn a_post_quantum_host_is_refused_when_the_run_confirms_nothing() {
+        let cases: [(&str, Option<String>); 6] = [
+            ("no field: an older image", Some(report(None))),
+            ("a classical key", Some(report(Some("ssh-ed25519")))),
+            (
+                "the other composite",
+                Some(report(Some("ssh-mldsa87-p384"))),
+            ),
+            ("not json", Some("not json".into())),
+            ("empty", Some(String::new())),
+            ("no pod", None),
+        ];
+        for (case, message) in cases {
+            let mut f = post_quantum(1);
+            f.pods = message.iter().map(|m| reported("j1", m)).collect();
+            let p = f.plan();
+            assert_eq!(p.decision.phase, HostPhase::Failed, "{case}");
+            assert_eq!(p.decision.reason, REASON_SIGNATURE_REFUSED, "{case}");
+            assert!(
+                p.decision.message.contains("bootstrap image"),
+                "{case}: {}",
+                p.decision.message
+            );
+            assert_eq!(
+                p.status.accepted_host_key, None,
+                "{case}: nothing is pinned"
+            );
+            assert_eq!(
+                p.status.bootstrapped_inputs, None,
+                "{case}: nothing recorded"
+            );
+            assert_eq!(
+                bootstrap_current(&p),
+                Some(("False", REASON_BOOTSTRAP_PENDING)),
+                "{case}"
+            );
+            assert_eq!(p.create, None, "{case}: the Job is not re-run");
+            assert_eq!(p.delete, Vec::<String>::new(), "{case}: and is kept");
+            // The next reconcile, with that status written, changes nothing.
+            f.host.status = Some(p.status.clone());
+            let again = f.plan();
+            assert!(!again.status_changed, "{case}: stable");
+            assert_eq!(again.create, None, "{case}");
+            assert_eq!(again.delete, Vec::<String>::new(), "{case}");
+            assert_eq!(again.decision.reason, REASON_SIGNATURE_REFUSED, "{case}");
+        }
+    }
+
+    #[test]
+    fn a_failed_pods_report_confirms_nothing() {
+        let mut f = post_quantum(1);
+        let mut pod = reported("j1", &report(Some(HYBRID)));
+        let mut v = serde_json::to_value(&pod).unwrap();
+        v["status"]["containerStatuses"][0]["state"]["terminated"]["exitCode"] = json!(1);
+        pod = serde_json::from_value(v).unwrap();
+        f.pods = vec![pod, reported("other", &report(Some(HYBRID)))];
+        assert_eq!(f.plan().decision.reason, REASON_SIGNATURE_REFUSED);
+    }
+
+    #[test]
+    fn a_host_that_does_not_require_the_hybrid_ignores_the_report() {
+        for message in [report(None), report(Some("ssh-ed25519")), "not json".into()] {
+            let mut f = Fixture::new(host(1));
+            f.providers = vec![provider("hv01", true)];
+            f.jobs = vec![job_for(&f.host, "j1", &["Complete"])];
+            f.pods = vec![reported("j1", &message)];
+            let p = f.plan();
+            assert_eq!(p.decision.phase, HostPhase::Ready, "{message}");
+            assert_eq!(
+                bootstrap_current(&p),
+                Some(("True", REASON_BOOTSTRAP_CURRENT))
+            );
+        }
+        // And with no pod at all, as today.
+        let mut f = Fixture::new(host(1));
+        f.providers = vec![provider("hv01", true)];
+        f.jobs = vec![job_for(&f.host, "j1", &["Complete"])];
+        assert_eq!(f.plan().decision.phase, HostPhase::Ready);
+    }
+
+    /// The unconfirmed Job does not count as a bootstrap, and does not stand in the way of
+    /// the next one: new inputs get a new Job, which succeeds normally.
+    #[test]
+    fn an_unconfirmed_run_is_replaced_by_a_job_with_new_inputs() {
+        let old = post_quantum(1);
+        let mut f = post_quantum(2);
+        f.host.spec.address = "hv01b.home.example".into();
+        f.host.status = Some(
+            {
+                let mut o = post_quantum(1);
+                o.pods = vec![reported("j1", &report(None))];
+                o.plan()
+            }
+            .status,
+        );
+        f.jobs = old.jobs.clone();
+        f.pods = vec![reported("j1", &report(None))];
+        let p = f.plan();
+        let job = p.create.expect("the new inputs get their Job");
+        assert_eq!(job.metadata.name, Some(job_name("hv01", 2)));
+        assert_eq!(
+            job.metadata
+                .labels
+                .as_ref()
+                .and_then(|l| l.get(LABEL_REBOOTSTRAP)),
+            None,
+            "a first bootstrap: the unconfirmed run was not one"
+        );
+        assert_eq!(p.status.bootstrapped_inputs, None);
+        assert_eq!(p.status.accepted_host_key, None);
+
+        let mut done = job_for(&f.host, "j2", &["Complete"]);
+        done.metadata.name = Some("bootstrap-hv01-g2".into());
+        f.jobs.push(done);
+        let mut pod = reported("j2", &report(Some(HYBRID)));
+        pod.metadata.name = Some("bootstrap-hv01-g2-x".into());
+        f.pods.push(pod);
+        let p = f.plan();
+        assert_eq!(p.decision.phase, HostPhase::Ready, "{:?}", p.decision);
+        assert_eq!(p.status.accepted_host_key.as_deref(), Some(FP));
+    }
+
+    /// A finished pod can be collected long after its Job. The confirmation read while it was
+    /// there stands; a pod that is there and says otherwise is never overridden.
+    #[test]
+    fn a_confirmed_host_stays_ready_when_its_pod_is_gone() {
+        let mut f = post_quantum(1);
+        f.pods = vec![reported("j1", &report(Some(HYBRID)))];
+        let confirmed = f.plan();
+        f.host.status = Some(confirmed.status.clone());
+        f.pods = vec![];
+        let p = f.plan();
+        assert_eq!(p.decision.phase, HostPhase::Ready, "{:?}", p.decision);
+        assert!(!p.status_changed, "nothing flaps");
+
+        // The Job was deleted and run again by an image that confirms nothing.
+        f.pods = vec![reported("j1", &report(None))];
+        let p = f.plan();
+        assert_eq!(p.decision.reason, REASON_SIGNATURE_REFUSED);
+        assert_eq!(
+            p.status.bootstrapped_inputs, None,
+            "the record is taken back"
+        );
+        // So that pod going too does not turn the refusal into a success.
+        f.host.status = Some(p.status.clone());
+        f.pods = vec![];
+        assert_eq!(f.plan().decision.reason, REASON_SIGNATURE_REFUSED);
+    }
+
+    /// The rollout sees other Hosts' Jobs without their pods: it does not judge what it
+    /// cannot read, so one Host's completed Job never halts the others.
+    #[test]
+    fn another_hosts_completed_post_quantum_job_does_not_halt_the_rollout() {
+        let mut other = host(1);
+        other.metadata.name = Some("hv02".into());
+        other.metadata.uid = Some("uid-hv02".into());
+        other.spec.ssh.as_mut().unwrap().signatures = Signatures::PostQuantum;
+        let mut j = job_for(&other, "job-hv02", &["Complete"]);
+        j.metadata
+            .labels
+            .get_or_insert_default()
+            .insert(LABEL_REBOOTSTRAP.into(), "true".into());
+        let mut f = due_again();
+        f.fleet = vec![j];
+        assert!(f.plan().create.is_some(), "not held");
+    }
+
     #[test]
     fn a_failed_jobs_cause_comes_from_its_pod() {
         let mut f = Fixture::new(host(1));
@@ -1001,6 +1244,41 @@ mod tests {
             .unwrap(),
         ];
         assert_eq!(f.plan().decision.reason, REASON_SCRIPT_DRIFT);
+    }
+
+    /// ADR-0022 decision 3: exit 70 from the bootstrap container fails the Host with
+    /// `SignatureRefused`, the failed Job is kept, and nothing is retried.
+    #[test]
+    fn a_refused_signature_fails_the_host_with_its_own_reason() {
+        let mut h = host(1);
+        h.spec.ssh.as_mut().unwrap().signatures = Signatures::PostQuantum;
+        let mut f = Fixture::new(h);
+        f.jobs = vec![job_for(&f.host, "j1", &["Failed"])];
+        f.pods = vec![
+            serde_json::from_value(json!({
+                "metadata": { "name": "bootstrap-hv01-g1-x", "ownerReferences": [{
+                    "apiVersion": "batch/v1", "kind": "Job", "name": "bootstrap-hv01-g1",
+                    "uid": "j1", "controller": true }] },
+                "status": { "containerStatuses": [{
+                    "name": "bootstrap", "image": "x", "imageID": "", "ready": false,
+                    "restartCount": 0,
+                    "state": { "terminated": { "exitCode": EXIT_SIGNATURE_REFUSED } } }] }
+            }))
+            .unwrap(),
+        ];
+        let p = f.plan();
+        assert_eq!(p.create, None);
+        assert_eq!(p.delete, Vec::<String>::new());
+        assert_eq!(p.decision.phase, HostPhase::Failed);
+        assert_eq!(p.decision.reason, REASON_SIGNATURE_REFUSED);
+        // ADR-0022 decision 4: no condition says a Host accepts classical signatures.
+        assert!(
+            f.plan()
+                .status
+                .conditions
+                .iter()
+                .all(|c| !c.type_.contains("Signature")),
+        );
     }
 
     // ----- which Jobs are the Host's ------------------------------------------------------

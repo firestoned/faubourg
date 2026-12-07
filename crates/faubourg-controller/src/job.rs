@@ -17,7 +17,7 @@ use std::fmt::Write as _;
 
 use faubourg_api::host::{
     BootstrapMethod, Host, HostKeyPolicy, HostSpec, HostStatus, KeyExchange, ScriptRef,
-    ScriptSourceKind, SshSpec,
+    ScriptSourceKind, Signatures, SshSpec,
 };
 use faubourg_api::policy::{PinnedScript, Policy, pinned_digest};
 use faubourg_api::validation::Invalid;
@@ -44,12 +44,12 @@ pub use faubourg_api::bootstrap::{
     CONTAINER, ENV_ACCEPTED_HOST_KEY, ENV_ADDRESS, ENV_HOST, ENV_HOST_KEY_POLICY, ENV_KEY_EXCHANGE,
     ENV_MOVE_LISTEN, ENV_PORT, ENV_PROVIDER, ENV_PROVIDER_API_SERVER, ENV_PROVIDER_CA_SHA256,
     ENV_PROVIDER_NAMESPACE, ENV_PROVIDER_SERVICE_ACCOUNT, ENV_REVOKE_PLACEMENT, ENV_SCRIPT_SHA256,
-    EXIT_HOST_KEY_REFUSED, EXIT_KEY_EXCHANGE_REFUSED, EXIT_PLACEMENT_REFUSED,
-    EXIT_PROVIDER_CA_UNPINNED, EXIT_SCRIPT_DRIFT, EXIT_SCRIPT_UNPINNED, KUBE_API_CA_FILE,
-    KUBE_API_TOKEN_FILE, KUBE_API_TOKEN_SECONDS, KUBE_ROOT_CA_CONFIGMAP, MOUNT_CREDENTIALS,
-    MOUNT_KUBE_API, MOUNT_PLACEMENT, MOUNT_PROVIDER_CA, MOUNT_SCRIPT, PROVIDER_CA_FILE,
-    SCRIPT_FILE, VOLUME_CREDENTIALS, VOLUME_KUBE_API, VOLUME_PLACEMENT, VOLUME_PROVIDER_CA,
-    VOLUME_SCRIPT,
+    ENV_SIGNATURES, EXIT_HOST_KEY_REFUSED, EXIT_KEY_EXCHANGE_REFUSED, EXIT_PLACEMENT_REFUSED,
+    EXIT_PROVIDER_CA_UNPINNED, EXIT_SCRIPT_DRIFT, EXIT_SCRIPT_UNPINNED, EXIT_SIGNATURE_REFUSED,
+    HYBRID_HOST_KEY_ALGORITHM, KUBE_API_CA_FILE, KUBE_API_TOKEN_FILE, KUBE_API_TOKEN_SECONDS,
+    KUBE_ROOT_CA_CONFIGMAP, MOUNT_CREDENTIALS, MOUNT_KUBE_API, MOUNT_PLACEMENT, MOUNT_PROVIDER_CA,
+    MOUNT_SCRIPT, PROVIDER_CA_FILE, SCRIPT_FILE, VOLUME_CREDENTIALS, VOLUME_KUBE_API,
+    VOLUME_PLACEMENT, VOLUME_PROVIDER_CA, VOLUME_SCRIPT,
 };
 use faubourg_api::bootstrap::{Report, is_fingerprint};
 
@@ -452,7 +452,23 @@ pub fn job_generation(job: &Job) -> i64 {
 
 /// A Job's state (ADR-0009 decision 8). `pods` may hold any pods; only those the Job
 /// controls are read, for the `bootstrap` container's exit code.
+///
+/// A Job that requires hybrid signatures (ADR-0022 decision 3) succeeded only if its pod says a
+/// hybrid host key authenticated the host: see [`hybrid_host_key_confirmed`].
 pub fn job_state(job: &Job, pods: &[Pod]) -> JobState {
+    match job_state_unverified(job) {
+        JobState::Failed(_) => JobState::Failed(failure(job, pods)),
+        JobState::Succeeded if requires_hybrid(job) && !hybrid_host_key_confirmed(job, pods) => {
+            JobState::Failed(JobFailure::SignatureUnconfirmed)
+        }
+        state => state,
+    }
+}
+
+/// A Job's state from its conditions alone, for a caller that does not have its pods (the
+/// rollout, which looks at other Hosts' Jobs): a failure has no cause, and a success is not
+/// checked against the pod's report.
+pub fn job_state_unverified(job: &Job) -> JobState {
     let conditions = job
         .status
         .as_ref()
@@ -464,12 +480,55 @@ pub fn job_state(job: &Job, pods: &[Pod]) -> JobState {
             .any(|c| c.type_ == t && c.status == "True")
     };
     if holds("Failed") || holds("FailureTarget") {
-        return JobState::Failed(failure(job, pods));
+        return JobState::Failed(JobFailure::Other);
     }
     if holds("Complete") {
         return JobState::Succeeded;
     }
     JobState::Running
+}
+
+/// True for a Job built for a Host with `signatures: PostQuantum`. The Job says so itself, so
+/// an older Job is judged by what it was asked to do, not by the Host's spec today.
+fn requires_hybrid(job: &Job) -> bool {
+    job.spec
+        .as_ref()
+        .and_then(|s| s.template.spec.as_ref())
+        .into_iter()
+        .flat_map(|p| p.containers.iter())
+        .filter(|c| c.name == CONTAINER)
+        .flat_map(|c| c.env.iter().flatten())
+        .any(|e| e.name == ENV_SIGNATURES && e.value.as_deref() == Some("PostQuantum"))
+}
+
+/// The termination messages of the Job's bootstrap containers that exited 0, read only from
+/// pods the Job controls.
+fn success_reports<'a>(job: &Job, pods: &'a [Pod]) -> impl Iterator<Item = Option<&'a str>> {
+    let uid = job.metadata.uid.clone();
+    pods.iter()
+        .filter(move |p| uid.as_deref().is_some_and(|uid| controlled_by(p, uid)))
+        .filter_map(|p| p.status.as_ref()?.container_statuses.as_ref())
+        .flatten()
+        .filter(|c| c.name == CONTAINER)
+        .filter_map(|c| c.state.as_ref()?.terminated.as_ref())
+        .filter(|t| t.exit_code == 0)
+        .map(|t| t.message.as_deref())
+}
+
+/// True when a bootstrap container of the Job exited 0 and is still there to be read.
+pub fn success_observed(job: &Job, pods: &[Pod]) -> bool {
+    success_reports(job, pods).next().is_some()
+}
+
+/// True when a bootstrap container of the Job exited 0 and its termination message says the
+/// host was authenticated by a hybrid host key. A bootstrap image from before ADR-0022 neither
+/// reads `FAUBOURG_SIGNATURES` nor writes the field, so its success confirms nothing: no
+/// report, an unreadable one, or any other algorithm is not a confirmation.
+pub fn hybrid_host_key_confirmed(job: &Job, pods: &[Pod]) -> bool {
+    success_reports(job, pods)
+        .flatten()
+        .filter_map(|m| serde_json::from_str::<Report>(m).ok()?.host_key_algorithm)
+        .any(|a| a == HYBRID_HOST_KEY_ALGORITHM)
 }
 
 /// The host key fingerprint a Job's bootstrap container reported in its termination message
@@ -519,6 +578,8 @@ fn failure(job: &Job, pods: &[Pod]) -> JobFailure {
         JobFailure::PlacementRefused
     } else if codes.contains(&EXIT_KEY_EXCHANGE_REFUSED) {
         JobFailure::KeyExchangeRefused
+    } else if codes.contains(&EXIT_SIGNATURE_REFUSED) {
+        JobFailure::SignatureRefused
     } else {
         JobFailure::Other
     }
@@ -558,6 +619,11 @@ fn environment(
     // exchange alone, and a Host from before the ADR gets the Job it always got.
     if ssh.key_exchange == KeyExchange::Classical {
         env.push(literal(ENV_KEY_EXCHANGE, "Classical"));
+    }
+    // Only the requirement is said (ADR-0022 decision 3): a Job that says nothing accepts
+    // classical and hybrid keys, and a Host from before the ADR gets the Job it always got.
+    if ssh.signatures == Signatures::PostQuantum {
+        env.push(literal(ENV_SIGNATURES, "PostQuantum"));
     }
     env
 }
@@ -618,7 +684,7 @@ fn pod_spec(container: Container, volumes: Vec<Volume>, service_account: &str) -
 }
 
 /// Retries for transient failures; drift, a refused host key, an unpinned script or CA, a
-/// refused placement credential and a refused key exchange fail at once.
+/// refused placement credential, a refused key exchange and a refused signature fail at once.
 fn job_spec(labels: BTreeMap<String, String>, pod: PodSpec) -> JobSpec {
     JobSpec {
         backoff_limit: Some(BACKOFF_LIMIT),
@@ -636,6 +702,7 @@ fn job_spec(labels: BTreeMap<String, String>, pod: PodSpec) -> JobSpec {
                         EXIT_PROVIDER_CA_UNPINNED,
                         EXIT_PLACEMENT_REFUSED,
                         EXIT_KEY_EXCHANGE_REFUSED,
+                        EXIT_SIGNATURE_REFUSED,
                     ],
                 }),
                 on_pod_conditions: None,
@@ -849,6 +916,7 @@ mod tests {
                     host_key_policy: HostKeyPolicy::Strict,
                     revoke_after_bootstrap: true,
                     key_exchange: KeyExchange::PostQuantum,
+                    signatures: Signatures::Classical,
                 }),
                 bootstrap: BootstrapSpec::default(),
                 cordoned: false,
@@ -1129,7 +1197,8 @@ mod tests {
                 EXIT_SCRIPT_UNPINNED,
                 EXIT_PROVIDER_CA_UNPINNED,
                 EXIT_PLACEMENT_REFUSED,
-                EXIT_KEY_EXCHANGE_REFUSED
+                EXIT_KEY_EXCHANGE_REFUSED,
+                EXIT_SIGNATURE_REFUSED
             ]
         );
     }
@@ -1248,6 +1317,39 @@ mod tests {
             Some(&Some("Classical".into()))
         );
         assert_ne!(job_inputs(&c), job_inputs(&j), "it re-bootstraps the host");
+    }
+
+    /// ADR-0022 decision 3: the Job says `PostQuantum` only when the Host requires it, and the
+    /// requirement is a bootstrap input. A Host that says nothing, or `Classical`, gets the
+    /// Job and the inputs it always had.
+    #[test]
+    fn the_job_requires_hybrid_signatures_only_when_the_host_does() {
+        let j = build(&host());
+        assert!(!env(&j).contains_key(ENV_SIGNATURES), "absent accepts both");
+        assert_eq!(ENV_SIGNATURES, "FAUBOURG_SIGNATURES");
+        let mut h = host();
+        h.spec.ssh.as_mut().unwrap().signatures = Signatures::PostQuantum;
+        let q = build(&h);
+        assert_eq!(
+            env(&q).get(ENV_SIGNATURES),
+            Some(&Some("PostQuantum".into()))
+        );
+        assert_ne!(job_inputs(&q), job_inputs(&j), "it re-bootstraps the host");
+        // Everything else in the environment is what it was.
+        let mut rest = env(&q);
+        rest.remove(ENV_SIGNATURES);
+        assert_eq!(rest, env(&j));
+        // A Host read from the API without the field is the same Host.
+        let mut json = serde_json::to_value(&host().spec).unwrap();
+        assert!(json["ssh"].get("signatures").is_none(), "{json}");
+        let absent: HostSpec = serde_json::from_value(json.clone()).unwrap();
+        assert_eq!(absent, host().spec);
+        json["ssh"]["signatures"] = "Classical".into();
+        let explicit: HostSpec = serde_json::from_value(json).unwrap();
+        let mut e = host();
+        e.spec = explicit;
+        assert_eq!(inputs(&e), inputs(&host()), "the default is not an input");
+        assert_eq!(build(&e).spec, j.spec);
     }
 
     /// ADR-0021: the Job carries the Host's move address only when it has one, and the address
@@ -1760,6 +1862,7 @@ mod tests {
             (EXIT_SCRIPT_DRIFT, JobFailure::ScriptDrift),
             (EXIT_PLACEMENT_REFUSED, JobFailure::PlacementRefused),
             (EXIT_KEY_EXCHANGE_REFUSED, JobFailure::KeyExchangeRefused),
+            (EXIT_SIGNATURE_REFUSED, JobFailure::SignatureRefused),
             (EXIT_HOST_KEY_REFUSED, JobFailure::HostKeyRefused),
             (EXIT_SCRIPT_UNPINNED, JobFailure::ScriptUnpinned),
             (EXIT_PROVIDER_CA_UNPINNED, JobFailure::ProviderCaUnpinned),
@@ -1771,6 +1874,78 @@ mod tests {
                 "{code}"
             );
         }
+    }
+
+    fn succeeded(job_uid: &str, message: Option<&str>) -> Pod {
+        let mut v = serde_json::to_value(exited(job_uid, 0)).unwrap();
+        if let Some(m) = message {
+            v["status"]["containerStatuses"][0]["state"]["terminated"]["message"] = m.into();
+        }
+        serde_json::from_value(v).unwrap()
+    }
+
+    /// ADR-0022 decision 3: a Job that requires hybrid signatures succeeded only if its own
+    /// pod, having exited 0, says a hybrid host key authenticated the host. An image from
+    /// before the ADR says nothing, and its success is not one.
+    #[test]
+    fn a_job_that_requires_the_hybrid_succeeds_only_when_its_pod_confirms_it() {
+        let mut h = host();
+        h.spec.ssh.as_mut().unwrap().signatures = Signatures::PostQuantum;
+        let mut j = build(&h);
+        j.metadata.uid = Some("job-uid".into());
+        j.status = with_conditions(&["Complete"]).status;
+        let hybrid = format!("{{\"hostKeyAlgorithm\":\"{HYBRID_HOST_KEY_ALGORITHM}\"}}");
+        assert_eq!(HYBRID_HOST_KEY_ALGORITHM, "ssh-mldsa44-ed25519");
+        assert_eq!(
+            job_state(&j, &[succeeded("job-uid", Some(&hybrid))]),
+            JobState::Succeeded
+        );
+        let unconfirmed = JobState::Failed(JobFailure::SignatureUnconfirmed);
+        assert_eq!(job_state(&j, &[]), unconfirmed, "no pod");
+        assert_eq!(
+            job_state(&j, &[succeeded("other-uid", Some(&hybrid))]),
+            unconfirmed,
+            "another Job's pod"
+        );
+        let mut failed = serde_json::to_value(succeeded("job-uid", Some(&hybrid))).unwrap();
+        failed["status"]["containerStatuses"][0]["state"]["terminated"]["exitCode"] = 1.into();
+        assert_eq!(
+            job_state(&j, &[serde_json::from_value(failed).unwrap()]),
+            unconfirmed,
+            "a pod that failed"
+        );
+        for m in [
+            None,
+            Some(""),
+            Some("not json"),
+            Some("{}"),
+            Some(r#"{"hostKeyAlgorithm":"ssh-ed25519"}"#),
+            Some(r#"{"hostKeyAlgorithm":"SSH-MLDSA44-ED25519"}"#),
+            Some(r#"{"hostKeyAlgorithm":"ssh-mldsa87-p384"}"#),
+        ] {
+            assert_eq!(
+                job_state(&j, &[succeeded("job-uid", m)]),
+                unconfirmed,
+                "{m:?}"
+            );
+        }
+        // Without its pods a Job is judged by its conditions alone.
+        assert_eq!(job_state_unverified(&j), JobState::Succeeded);
+        // A Job that does not require the hybrid is not asked for a report.
+        let classical = with_conditions(&["Complete"]);
+        assert_eq!(job_state(&classical, &[]), JobState::Succeeded);
+        assert_eq!(
+            job_state(&classical, &[succeeded("job-uid", Some("not json"))]),
+            JobState::Succeeded
+        );
+        // A running or failed Job is what it was.
+        j.status = with_conditions(&[]).status;
+        assert_eq!(job_state(&j, &[]), JobState::Running);
+        j.status = with_conditions(&["Failed"]).status;
+        assert_eq!(
+            job_state(&j, &[exited("job-uid", EXIT_SIGNATURE_REFUSED)]),
+            JobState::Failed(JobFailure::SignatureRefused)
+        );
     }
 
     #[test]

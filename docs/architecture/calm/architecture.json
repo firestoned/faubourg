@@ -65,7 +65,7 @@
       "unique-id": "data-asset-ssh-secret",
       "node-type": "data-asset",
       "name": "Host SSH Secret",
-      "description": "Root-equivalent bootstrap credential, one per host, in the credentials namespace. Key or SSH certificate preferred, password discouraged, knownHosts pins the host key (ADR-0006)."
+      "description": "Root-equivalent bootstrap credential, one per host, in the credentials namespace. Key or SSH certificate preferred, password discouraged, knownHosts pins the host key (ADR-0006). A key is Ed25519, ECDSA or the hybrid ssh-mldsa44-ed25519; a Host with ssh.signatures: PostQuantum accepts only the hybrid (ADR-0022)."
     },
     {
       "unique-id": "ecosystem-kube-api",
@@ -113,7 +113,7 @@
       "unique-id": "service-ssh",
       "node-type": "service",
       "name": "sshd",
-      "description": "The host's SSH daemon. Reached only by bootstrap Jobs, and optionally closed to faubourg after bootstrap (ssh.revokeAfterBootstrap). Must offer mlkem768x25519-sha256 (OpenSSH 9.9 or later) unless its Host opts out (ADR-0020)."
+      "description": "The host's SSH daemon. Reached only by bootstrap Jobs, and optionally closed to faubourg after bootstrap (ssh.revokeAfterBootstrap). Must offer mlkem768x25519-sha256 (OpenSSH 9.9 or later) unless its Host opts out (ADR-0020). Its host key is Ed25519, ECDSA or, from OpenSSH 10.6, the hybrid ssh-mldsa44-ed25519, which a Host can require (ADR-0022)."
     },
     {
       "unique-id": "service-banlieue-host-provider",
@@ -385,7 +385,7 @@
     },
     {
       "unique-id": "rel-job-ssh",
-      "description": "SSH (CALM has no SSH protocol value). Strict host key verification (or recorded TOFU). Placement with the privileged credential when needed, then the one scoped sudo command; no CR field reaches a shell (ADR-0005). Host key verified before any authentication (ADR-0010 decision 4). The same for every backend (ADR-0018 decision 4). Key exchange: only the hybrid mlkem768x25519-sha256, with 256-bit ciphers; a host that shares none is refused before anything is authenticated (exit 69, KeyExchangeRefused), unless its Host sets ssh.keyExchange: Classical, which adds curve25519-sha256 and a WeakKeyExchange condition (ADR-0020). The provider credential bundle on the command's standard input names the host's move address (bundle version 2, a move-listen line) only when the Host sets spec.bootstrap.moveListen; the install script passes it to banlieue's installer as --move-listen, and every other Host gets the version 1 bundle unchanged (ADR-0021).",
+      "description": "SSH (CALM has no SSH protocol value). Strict host key verification (or recorded TOFU). Placement with the privileged credential when needed, then the one scoped sudo command; no CR field reaches a shell (ADR-0005). Host key verified before any authentication (ADR-0010 decision 4). The same for every backend (ADR-0018 decision 4). Key exchange: only the hybrid mlkem768x25519-sha256, with 256-bit ciphers; a host that shares none is refused before anything is authenticated (exit 69, KeyExchangeRefused), unless its Host sets ssh.keyExchange: Classical, which adds curve25519-sha256 and a WeakKeyExchange condition (ADR-0020). Signatures: the host key and the credential keys are Ed25519, ECDSA or the hybrid ssh-mldsa44-ed25519 (ML-DSA-44 with Ed25519); the host key algorithms offered follow what is pinned, the hybrid first where nothing is; a Host with ssh.signatures: PostQuantum accepts only the hybrid on both sides and anything else is refused before authentication (exit 70, SignatureRefused) (ADR-0022). The provider credential bundle on the command's standard input names the host's move address (bundle version 2, a move-listen line) only when the Host sets spec.bootstrap.moveListen; the install script passes it to banlieue's installer as --move-listen, and every other Host gets the version 1 bundle unchanged (ADR-0021).",
       "relationship-type": {
         "connects": {
           "source": {
@@ -732,6 +732,10 @@
     "docs/adr/0015-zone-controller.md",
     "docs/adr/0016-provider-api-ca.md",
     "docs/adr/0017-host-drain-moves-vms-through-banlieue.md",
-    "docs/adr/0018-a-zone-names-its-provider-class.md"
+    "docs/adr/0018-a-zone-names-its-provider-class.md",
+    "docs/adr/0019-placement-key-revocation-and-script-updates.md",
+    "docs/adr/0020-post-quantum-key-exchange.md",
+    "docs/adr/0021-a-host-opts-in-to-moves.md",
+    "docs/adr/0022-hybrid-post-quantum-ssh-signatures.md"
   ]
 }

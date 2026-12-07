@@ -19,8 +19,13 @@
 - Post-quantum cryptography: new work never adds a classical-only key exchange, signature
   or sub-256-bit symmetric algorithm without a recorded exception. Key exchange on SSH and
   on TLS to the API server is hybrid ML-KEM, required (ADR-0020); signatures are recorded
-  exceptions; roadmap 05 has the audit and what is left.
+  exceptions, and for SSH the hybrid `ssh-mldsa44-ed25519` is accepted and required only by a
+  Host that sets `signatures: PostQuantum` (ADR-0022); roadmap 05 has the audit and what is
+  left.
 - Licenses: permissive or foundation-governed only; `cargo deny` enforces the allowlist.
+- Dependencies: when faubourg would use under 500 lines of a crate, the crate is not declared;
+  the code comes from `std`, a kept dependency, or is written or copied in. Never for
+  cryptography, `unsafe`, an interface type or `banlieue-api` (ADR-0023).
 
 Full rules, adapted from banlieue and mediatore, live in `.claude/rules/`:
 
@@ -35,6 +40,8 @@ Full rules, adapted from banlieue and mediatore, live in `.claude/rules/`:
 - `rules/post-quantum-cryptography.md`: ML-KEM key exchange (hybrid allowed), post-quantum
   signatures where the protocol has them, fail closed on downgrade, an ADR for every
   cryptographic choice.
+- `rules/dependencies.md`: the 500-line threshold, how lines are counted, what is never
+  inlined, how inlined code is marked.
 - Roadmaps: status board in `ROADMAPS.md`, detail docs in `.github/community/NN-name.md`
   (lowercase-hyphen, contiguous from 00). Update the board row in the same commit that
   changes an item's state.

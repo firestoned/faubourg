@@ -57,6 +57,9 @@ pub const ENV_REVOKE_PLACEMENT: &str = "FAUBOURG_REVOKE_PLACEMENT";
 /// Env: `Classical` to also accept `curve25519-sha256` (ADR-0020 decision 4). Absent, or
 /// `PostQuantum`, accepts only the hybrid ML-KEM exchange.
 pub const ENV_KEY_EXCHANGE: &str = "FAUBOURG_KEY_EXCHANGE";
+/// Env: `PostQuantum` to accept only the hybrid `ssh-mldsa44-ed25519` from the host and in the
+/// credentials (ADR-0022 decision 3). Absent, or `Classical`, also accepts Ed25519 and ECDSA.
+pub const ENV_SIGNATURES: &str = "FAUBOURG_SIGNATURES";
 /// The sha256 the bootstrap policy pins for the mounted script (ADR-0013 decision 4).
 pub const ENV_SCRIPT_SHA256: &str = "FAUBOURG_SCRIPT_SHA256";
 /// The sha256 the bootstrap policy pins for the mounted provider CA (ADR-0016), when one is.
@@ -75,6 +78,11 @@ pub const ENV_PROVIDER_NAMESPACE: &str = "FAUBOURG_PROVIDER_NAMESPACE";
 pub const ENV_PROVIDER_SERVICE_ACCOUNT: &str = "FAUBOURG_PROVIDER_SERVICE_ACCOUNT";
 /// Env: the API server address the host's provider uses (`https://...`).
 pub const ENV_PROVIDER_API_SERVER: &str = "FAUBOURG_PROVIDER_API_SERVER";
+
+/// The hybrid host key algorithm as SSH names it, and as [`Report::host_key_algorithm`] carries
+/// it (ADR-0022). The image writes it and the controller checks it for a Host that requires
+/// hybrid signatures, so both use this one constant.
+pub const HYBRID_HOST_KEY_ALGORITHM: &str = "ssh-mldsa44-ed25519";
 
 /// First line of the credential bundle on the install script's stdin (ADR-0011 decision 9).
 pub const BUNDLE_HEADER: &str = "faubourg-provider-credential v1";
@@ -111,6 +119,12 @@ pub const EXIT_PLACEMENT_REFUSED: i32 = 68;
 /// was authenticated. Fails the Job at once: only upgrading the host's sshd, or an explicit
 /// `keyExchange: Classical`, fixes it.
 pub const EXIT_KEY_EXCHANGE_REFUSED: i32 = 69;
+/// Exit code: the Host requires hybrid post-quantum signatures (ADR-0022 decision 3) and the
+/// host has no hybrid host key (typically an OpenSSH before 10.6), or a credential is a
+/// password, a classical key, or a certificate signed by a classical authority. Nothing was
+/// authenticated. Fails the Job at once: only a hybrid key on that side, or `signatures:
+/// Classical`, fixes it.
+pub const EXIT_SIGNATURE_REFUSED: i32 = 70;
 
 /// The bootstrap container's termination message (ADR-0010 decision 7), as JSON.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -123,6 +137,12 @@ pub struct Report {
     /// person reading the pod; the controller does not act on it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub key_exchange: Option<String>,
+    /// The algorithm of the host key the run accepted, as SSH names it (ADR-0022 decision 5).
+    /// For a person reading the pod, and for the controller in one case: a Host that requires
+    /// hybrid signatures counts as bootstrapped only when this is
+    /// [`HYBRID_HOST_KEY_ALGORITHM`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub host_key_algorithm: Option<String>,
 }
 
 /// True for an OpenSSH SHA256 fingerprint: `SHA256:` and 43 characters of unpadded base64.
@@ -161,6 +181,7 @@ mod tests {
         let r = Report {
             host_key: Some("SHA256:uNiVztksCsDhcc0u9e8BujQXVUpKZIDTMczCvj3tD2s".into()),
             key_exchange: None,
+            host_key_algorithm: None,
         };
         assert_eq!(
             serde_json::to_string(&r).unwrap(),
@@ -174,6 +195,15 @@ mod tests {
             serde_json::to_string(&r)
                 .unwrap()
                 .ends_with(r#","keyExchange":"mlkem768x25519-sha256"}"#)
+        );
+        let r = Report {
+            host_key_algorithm: Some("ssh-mldsa44-ed25519".into()),
+            ..r
+        };
+        assert!(
+            serde_json::to_string(&r)
+                .unwrap()
+                .ends_with(r#","hostKeyAlgorithm":"ssh-mldsa44-ed25519"}"#)
         );
         assert_eq!(serde_json::to_string(&Report::default()).unwrap(), "{}");
     }

@@ -48,7 +48,8 @@ clap      = { version = "4", features = ["derive", "env"] }
 
 # the controller's runtime (ADR-0009)
 tokio              = { version = "1", features = ["macros", "rt-multi-thread", "signal"] }
-futures            = "0.3"
+# the Stream trait kube's controllers return, and nothing else of futures (ADR-0023)
+futures-core       = "0.3"
 tracing            = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt"] }
 # the bootstrap-inputs annotation (ADR-0009 decision 6), the script's sha256 (ADR-0010)
@@ -56,13 +57,19 @@ sha2 = "0.11"
 
 # the bootstrap image's SSH client (ADR-0010). Pinned exactly: it decides how a host key is
 # checked and a credential is used. ring for russh (ADR-0020 decision 7); no RSA (the rsa crate
-# has an open timing advisory).
-russh = { version = "=0.65.4", default-features = false, features = ["ring"] }
+# has an open timing advisory). From 0.66 most algorithms are features, so with the defaults off
+# this list is everything the client can negotiate (ADR-0022 decision 6): the hybrid ML-KEM
+# exchange (Curve25519, Ed25519 and ChaCha20-Poly1305 are always built), AES-256 in CTR and GCM
+# (the CTR feature also builds the real HMACs), ECDSA keys, encrypted private keys, and the
+# hybrid ML-DSA key type. Nothing with RSA, DSA, a finite-field or NIST-curve exchange, SHA-1 or
+# CBC can be negotiated. (key-encryption still builds md5, cbc and sha1 for reading older private
+# key file formats, as before.)
+russh = { version = "=0.66.1", default-features = false, features = ["ring", "kex-mlkem", "cipher-aes-ctr", "cipher-aes-gcm", "key-ecdsa", "key-encryption", "key-mldsa"] }
 
 # TLS to the Kubernetes API (ADR-0020 decision 6): kube's rustls on aws-lc-rs, the only rustls
 # backend with X25519MLKEM768. faubourg-api's `tls` module builds the provider both binaries
 # install, which offers that group and nothing classical.
-rustls = { version = "0.23.27", default-features = false, features = ["aws_lc_rs", "std"] }
+rustls = { version = "0.23.48", default-features = false, features = ["aws_lc_rs", "std"] }
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

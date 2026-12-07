@@ -132,3 +132,15 @@ The report of decision 7 gains `keyExchange`, and the log the exchange and ciphe
 connection. Decision 1's "`ring`" stands for russh; ADR-0020 decision 7 brings `aws-lc-rs` into
 the tree for TLS to the API server (built 2026-12-04). `bootstrap-test` covers a host limited to a
 classical exchange, to a finite-field group and to AES-128.
+
+*Amended 2026-12-06 by [ADR-0022](0022-hybrid-post-quantum-ssh-signatures.md):* decision 2's
+key types gain the hybrid `ssh-mldsa44-ed25519`, for the client's own key and the host's; RSA
+stays refused, and `ssh-mldsa87-p384` is neither offered nor accepted. Which host key algorithms
+the client offers follows what is pinned (ADR-0022 decision 2). A Host that sets
+`signatures: PostQuantum` and meets a host or a credential without the hybrid is its own
+outcome, exit 70 (`SignatureRefused`), failing the Job at once like 64 to 69. The report of
+decision 7 gains `hostKeyAlgorithm`. Decision 1's russh is 0.66.1, still pinned exactly and
+still on `ring`, with its features written out: `ring`, `kex-mlkem`, `cipher-aes-ctr`,
+`cipher-aes-gcm`, `key-ecdsa`, `key-encryption`, `key-mldsa`. That adds one crate, RustCrypto's
+`ml-dsa`, which has never been independently audited; the composite verifies both halves, so a
+hybrid key is never weaker than its Ed25519 half.

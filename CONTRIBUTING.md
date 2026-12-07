@@ -63,6 +63,10 @@ Rules worth knowing before you write code:
 - **Post-quantum cryptography.** No new classical-only key exchange or signature without a
   recorded exception ([`post-quantum-cryptography.md`](.claude/rules/post-quantum-cryptography.md),
   [roadmap 05](.github/community/05-post-quantum-cryptography.md)).
+- **Small uses of a dependency are inlined.** A crate faubourg would use under 500 lines of is
+  not added; cryptography, `unsafe` code and interface types are never inlined
+  ([`dependencies.md`](.claude/rules/dependencies.md),
+  [ADR-0023](docs/adr/0023-small-dependency-use-is-inlined.md)).
 - **banlieue owns the host agent and VM placement** ([ADR-0002](docs/adr/0002-banlieue-provider-is-the-host-agent.md)).
 - **No em-dashes** in prose or comments.
 

@@ -20,7 +20,7 @@ pub mod steps;
 
 use faubourg_api::bootstrap::{
     EXIT_FAILED, EXIT_HOST_KEY_REFUSED, EXIT_KEY_EXCHANGE_REFUSED, EXIT_PLACEMENT_REFUSED,
-    EXIT_SCRIPT_DRIFT,
+    EXIT_SCRIPT_DRIFT, EXIT_SIGNATURE_REFUSED,
 };
 use sha2::{Digest, Sha256};
 
@@ -33,6 +33,7 @@ pub fn exit_code(o: Outcome) -> i32 {
         Outcome::ScriptDrift => EXIT_SCRIPT_DRIFT,
         Outcome::HostKeyRefused => EXIT_HOST_KEY_REFUSED,
         Outcome::KeyExchangeRefused => EXIT_KEY_EXCHANGE_REFUSED,
+        Outcome::SignatureRefused => EXIT_SIGNATURE_REFUSED,
         Outcome::PlacementRefused => EXIT_PLACEMENT_REFUSED,
         Outcome::Failed(..) => EXIT_FAILED,
     }
@@ -61,6 +62,7 @@ mod tests {
         assert_eq!(exit_code(Outcome::HostKeyRefused), 65);
         assert_eq!(exit_code(Outcome::PlacementRefused), 68);
         assert_eq!(exit_code(Outcome::KeyExchangeRefused), 69);
+        assert_eq!(exit_code(Outcome::SignatureRefused), 70);
         assert_eq!(
             exit_code(Outcome::Failed(Step::Run, 64)),
             1,

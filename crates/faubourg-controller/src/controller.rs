@@ -7,6 +7,8 @@
 //! Logs carry Host, zone and Job names, phases and reasons, never a spec value beyond a name
 //! (ADR-0009 decision 14).
 
+use std::future::poll_fn;
+use std::pin::pin;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -16,7 +18,7 @@ use faubourg_api::host::{Host, HostPhase, Maintenance};
 use faubourg_api::policy::{PROVIDER_CA_SOURCE_KEY, Policy, SCRIPT_SOURCES_KEY, parse_policy};
 use faubourg_api::validation::is_dns_subdomain;
 use faubourg_api::zone::AvailabilityZone;
-use futures::StreamExt;
+use futures_core::Stream;
 use k8s_openapi::api::batch::v1::Job;
 use k8s_openapi::api::core::v1::{ConfigMap, Pod};
 use k8s_openapi::apimachinery::pkg::apis::meta::v1::Time;
@@ -175,19 +177,27 @@ pub async fn run(client: Client, cfg: Config) {
             move |changed: Host| sharing_an_address(&address_hosts, &changed),
         )
         .shutdown_on_signal()
-        .run(reconcile, error_policy, ctx.clone())
-        .for_each(|r| async move {
-            match r {
-                // A deleted Host's Jobs and Provider still send events, for a Host that is gone.
-                Err(kube::runtime::controller::Error::ObjectNotFound(o)) => {
-                    debug!(host = %o.name, "event for a Host that no longer exists");
-                }
-                Err(e) => warn!(error = %e, "reconcile failed"),
-                Ok(_) => {}
-            }
-        });
+        .run(reconcile, error_policy, ctx.clone());
+    let host_loop = each(host_loop, |r| match r {
+        // A deleted Host's Jobs and Provider still send events, for a Host that is gone.
+        Err(kube::runtime::controller::Error::ObjectNotFound(o)) => {
+            debug!(host = %o.name, "event for a Host that no longer exists");
+        }
+        Err(e) => warn!(error = %e, "reconcile failed"),
+        Ok(_) => {}
+    });
 
-    futures::join!(host_loop, run_zones(ctx));
+    tokio::join!(host_loop, run_zones(ctx));
+}
+
+/// Calls `f` on every item of `stream`, in order, until the stream ends. Written on `std` in
+/// place of `futures::StreamExt::for_each` (ADR-0023): the trait is all faubourg needs of
+/// `futures`, and it has to be the one kube's streams implement.
+async fn each<S: Stream>(stream: S, mut f: impl FnMut(S::Item)) {
+    let mut stream = pin!(stream);
+    while let Some(item) = poll_fn(|cx| stream.as_mut().poll_next(cx)).await {
+        f(item);
+    }
 }
 
 /// The zone controller (ADR-0015), until SIGTERM or SIGINT.
@@ -206,7 +216,7 @@ async fn run_zones(ctx: Arc<Ctx>) {
     };
     let on_provider = all_zones.clone();
     let on_class = all_zones.clone();
-    zone_controller
+    let zone_loop = zone_controller
         .watches(
             ctx.hosts.clone(),
             watcher::Config::default(),
@@ -223,17 +233,15 @@ async fn run_zones(ctx: Arc<Ctx>) {
             move |_: ProviderClass| on_class(),
         )
         .shutdown_on_signal()
-        .run(reconcile_zone, error_policy_zone, ctx)
-        .for_each(|r| async move {
-            match r {
-                Err(kube::runtime::controller::Error::ObjectNotFound(o)) => {
-                    debug!(zone = %o.name, "event for a zone that no longer exists");
-                }
-                Err(e) => warn!(error = %e, "zone reconcile failed"),
-                Ok(_) => {}
-            }
-        })
-        .await;
+        .run(reconcile_zone, error_policy_zone, ctx);
+    each(zone_loop, |r| match r {
+        Err(kube::runtime::controller::Error::ObjectNotFound(o)) => {
+            debug!(zone = %o.name, "event for a zone that no longer exists");
+        }
+        Err(e) => warn!(error = %e, "zone reconcile failed"),
+        Ok(_) => {}
+    })
+    .await;
 }
 
 /// Writes a zone's status from its Hosts, when it changed (ADR-0015).
@@ -640,6 +648,50 @@ fn error_policy(host: Arc<Host>, e: &Error, _ctx: Arc<Ctx>) -> Action {
 mod tests {
     use super::*;
     use serde_json::json;
+    use std::pin::Pin;
+    use std::task::{Context, Poll};
+
+    /// Counts down to zero, and is not ready the first time it is asked for each item.
+    struct Countdown {
+        left: u8,
+        asked: bool,
+    }
+
+    impl Stream for Countdown {
+        type Item = u8;
+
+        fn poll_next(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Option<u8>> {
+            if !self.asked {
+                self.asked = true;
+                cx.waker().wake_by_ref();
+                return Poll::Pending;
+            }
+            self.asked = false;
+            if self.left == 0 {
+                return Poll::Ready(None);
+            }
+            self.left -= 1;
+            Poll::Ready(Some(self.left))
+        }
+    }
+
+    /// ADR-0023: the loop that stands in for `futures::StreamExt::for_each` sees every item, in
+    /// order, waits for one that is not ready, and returns when the stream ends.
+    #[test]
+    fn each_visits_every_item_in_order_and_stops_at_the_end() {
+        let mut seen = Vec::new();
+        tokio::runtime::Builder::new_current_thread()
+            .build()
+            .unwrap()
+            .block_on(each(
+                Countdown {
+                    left: 3,
+                    asked: false,
+                },
+                |n| seen.push(n),
+            ));
+        assert_eq!(seen, [2, 1, 0]);
+    }
 
     fn job(owners: &serde_json::Value) -> Job {
         serde_json::from_value(json!({

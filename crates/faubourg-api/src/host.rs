@@ -123,6 +123,11 @@ pub struct SshSpec {
     /// `PostQuantum`, the default, refuses a host that cannot do the hybrid ML-KEM exchange.
     #[serde(default, skip_serializing_if = "KeyExchange::is_post_quantum")]
     pub key_exchange: KeyExchange,
+    /// The signatures the bootstrap accepts: the host's key and the credentials' keys
+    /// (ADR-0022 decision 3). `Classical`, the default, accepts Ed25519, ECDSA and the hybrid
+    /// `ssh-mldsa44-ed25519`. `PostQuantum` refuses a host or a credential without the hybrid.
+    #[serde(default, skip_serializing_if = "Signatures::is_classical")]
+    pub signatures: Signatures,
 }
 
 fn default_ssh_port() -> u16 {
@@ -165,6 +170,30 @@ impl KeyExchange {
     #[must_use]
     pub fn is_post_quantum(&self) -> bool {
         *self == Self::PostQuantum
+    }
+}
+
+/// The SSH signatures a bootstrap accepts (ADR-0022).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub enum Signatures {
+    /// Ed25519 and ECDSA keys, and the hybrid `ssh-mldsa44-ed25519`, which is preferred where
+    /// no pin forbids it. The default while supported distributions ship an OpenSSH before
+    /// 10.6: a recorded exception (ADR-0022 decision 4).
+    #[default]
+    Classical,
+    /// Only the hybrid `ssh-mldsa44-ed25519`, for the host's key and for the run and placement
+    /// credentials. A host without a hybrid host key (OpenSSH before 10.6), a password, a
+    /// classical key or a certificate signed by a classical authority is refused with
+    /// `SignatureRefused`.
+    PostQuantum,
+}
+
+impl Signatures {
+    /// True for [`Signatures::Classical`]; it is not written, so a Host from before ADR-0022
+    /// keeps its exact shape and its bootstrap inputs.
+    #[must_use]
+    pub fn is_classical(&self) -> bool {
+        *self == Self::Classical
     }
 }
 
@@ -391,6 +420,7 @@ mod tests {
                 host_key_policy: HostKeyPolicy::Strict,
                 revoke_after_bootstrap: false,
                 key_exchange: KeyExchange::PostQuantum,
+                signatures: Signatures::Classical,
             }),
             bootstrap: BootstrapSpec::default(),
             cordoned: false,
@@ -483,6 +513,24 @@ mod tests {
                 "{bad:?}: {errs:?}"
             );
         }
+    }
+
+    #[test]
+    fn signatures_are_written_only_when_post_quantum() {
+        // Absent for every Host from before ADR-0022, so its bootstrap inputs do not change.
+        let mut s = valid();
+        let json = serde_json::to_value(&s).unwrap();
+        assert!(json["ssh"].get("signatures").is_none(), "{json}");
+        assert_eq!(s.ssh.as_ref().unwrap().signatures, Signatures::Classical);
+        s.ssh.as_mut().unwrap().signatures = Signatures::PostQuantum;
+        let json = serde_json::to_value(&s).unwrap();
+        assert_eq!(json["ssh"]["signatures"], "PostQuantum");
+        let back: HostSpec = serde_json::from_value(json).unwrap();
+        assert_eq!(back.ssh.unwrap().signatures, Signatures::PostQuantum);
+        assert!(
+            serde_json::from_str::<SshSpec>(r#"{"secretRef":{"name":"k"},"signatures":"None"}"#)
+                .is_err()
+        );
     }
 
     #[test]

@@ -5,20 +5,21 @@
 //!
 //! Exit codes: 0 success, 64 `ScriptDrift`, 65 host key refused, 66 the mounted script is not
 //! the pinned one, 67 the mounted provider CA is not, 68 the placement credential refused, 69
-//! no acceptable key exchange (ADR-0020), 1 anything else. On success and on drift, the
-//! accepted host key's fingerprint and the negotiated key exchange are written to the
+//! no acceptable key exchange (ADR-0020), 70 a signature that is not the hybrid post-quantum
+//! one the Host requires (ADR-0022), 1 anything else. On success and on drift, the accepted
+//! host key's fingerprint and algorithm and the negotiated key exchange are written to the
 //! termination message.
 
 use std::path::Path;
 use std::process::ExitCode;
 
 use faubourg_api::bootstrap::{
-    EXIT_FAILED, EXIT_PROVIDER_CA_UNPINNED, EXIT_SCRIPT_UNPINNED, Report,
+    EXIT_FAILED, EXIT_PROVIDER_CA_UNPINNED, EXIT_SCRIPT_UNPINNED, EXIT_SIGNATURE_REFUSED, Report,
 };
 use faubourg_api::credentials::Auth;
 use faubourg_bootstrap::config::{Config, ConfigError};
 use faubourg_bootstrap::hostkey::Verifier;
-use faubourg_bootstrap::ssh::Ssh;
+use faubourg_bootstrap::ssh::{self, Ssh, SshError};
 use faubourg_bootstrap::steps::{self, Outcome, Placement, Plan};
 use faubourg_bootstrap::{exit_code, provider, remote, sha256_hex};
 use tracing::{error, info, warn};
@@ -69,7 +70,11 @@ async fn run() -> i32 {
         cfg.run.known_hosts.as_deref(),
         &cfg.address,
         cfg.port,
+        cfg.signatures,
     );
+    if let Some(code) = refused_credentials(&cfg) {
+        return code;
+    }
     let placement = match cfg.placement.as_ref().map(placement_of).transpose() {
         Ok(p) => p.map(|mut p| {
             if !cfg.revoke_placement {
@@ -82,25 +87,8 @@ async fn run() -> i32 {
             return EXIT_FAILED;
         }
     };
-    // The provider token is minted before any connection: no token, nothing touches the host.
-    let run_stdin = match &cfg.provider {
-        None => Vec::new(),
-        Some(p) => match provider::mint(&p.access, &p.target).await {
-            Ok(m) => {
-                info!(
-                    service_account = %p.target.service_account,
-                    expires = m.expires.as_deref().unwrap_or("unknown"),
-                    "minted the host's provider token"
-                );
-                let kubeconfig =
-                    provider::host_kubeconfig(&p.target.api_server, &p.ca_pem, &p.target.namespace);
-                provider::bundle(&p.target, &m.token, &kubeconfig)
-            }
-            Err(e) => {
-                error!(error = %e, "cannot mint the host's provider token");
-                return EXIT_FAILED;
-            }
-        },
+    let Some(run_stdin) = provider_bundle(&cfg).await else {
+        return EXIT_FAILED;
     };
     let plan = Plan {
         script_sha256: sha256_hex(&cfg.script),
@@ -121,9 +109,15 @@ async fn run() -> i32 {
     let outcome = steps::bootstrap(&mut ssh, &plan).await;
     let fingerprint = ssh.accepted_host_key();
     let key_exchange = ssh.key_exchange();
+    let host_key_algorithm = ssh.host_key_algorithm();
     ssh.close().await;
     if let Some(fp) = &fingerprint {
-        info!(fingerprint = %fp, "host key accepted");
+        // What authenticated the host (ADR-0022 decision 5): a name, never the key.
+        info!(
+            fingerprint = %fp,
+            host_key_algorithm = host_key_algorithm.as_deref().unwrap_or("unknown"),
+            "host key accepted"
+        );
     }
     let outcome = match outcome {
         Ok(o) => o,
@@ -134,9 +128,52 @@ async fn run() -> i32 {
     };
     log_outcome(outcome);
     if matches!(outcome, Outcome::Succeeded | Outcome::ScriptDrift) {
-        report(fingerprint, key_exchange);
+        report(fingerprint, key_exchange, host_key_algorithm);
     }
     exit_code(outcome)
+}
+
+/// The exit code when a credential is not what the Host requires of signatures. Checked
+/// before anything is connected to, the API server included (ADR-0022 decision 3): a Host that
+/// requires hybrid signatures is not served by a password or a classical key.
+fn refused_credentials(cfg: &Config) -> Option<i32> {
+    match ssh::require_signatures(cfg.signatures, &cfg.run, cfg.placement.as_ref()) {
+        Ok(()) => None,
+        Err(e @ SshError::SignatureRefused(..)) => {
+            error!(error = %e, "refusing the credential; nothing was connected to");
+            log_outcome(Outcome::SignatureRefused);
+            Some(EXIT_SIGNATURE_REFUSED)
+        }
+        Err(e) => {
+            error!(error = %e, "refusing the credential");
+            Some(EXIT_FAILED)
+        }
+    }
+}
+
+/// The install script's standard input: the host's provider credential bundle, or nothing when
+/// the Job names no Provider. The token is minted before any connection to the host: no
+/// token (`None`, already logged), nothing touches the host.
+async fn provider_bundle(cfg: &Config) -> Option<Vec<u8>> {
+    let Some(p) = &cfg.provider else {
+        return Some(Vec::new());
+    };
+    match provider::mint(&p.access, &p.target).await {
+        Ok(m) => {
+            info!(
+                service_account = %p.target.service_account,
+                expires = m.expires.as_deref().unwrap_or("unknown"),
+                "minted the host's provider token"
+            );
+            let kubeconfig =
+                provider::host_kubeconfig(&p.target.api_server, &p.ca_pem, &p.target.namespace);
+            Some(provider::bundle(&p.target, &m.token, &kubeconfig))
+        }
+        Err(e) => {
+            error!(error = %e, "cannot mint the host's provider token");
+            None
+        }
+    }
 }
 
 /// Says how the run ended. Never a credential, never a command line.
@@ -151,6 +188,12 @@ fn log_outcome(outcome: Outcome) {
             "the host offers no key exchange, cipher or MAC this bootstrap accepts; nothing \
              was authenticated. It needs OpenSSH 9.9 or later (mlkem768x25519-sha256), or the \
              Host's ssh.keyExchange set to Classical"
+        ),
+        Outcome::SignatureRefused => warn!(
+            "SignatureRefused: the Host requires hybrid post-quantum signatures \
+             (ssh-mldsa44-ed25519) and the host's key or a credential is not one; nothing was \
+             authenticated. The host needs OpenSSH 10.6 or later and the credentials hybrid \
+             keys, or the Host's ssh.signatures set to Classical"
         ),
         Outcome::PlacementRefused => {
             warn!("the host refused the placement credential; nothing was placed and nothing ran");
@@ -211,10 +254,15 @@ fn public_key(c: &faubourg_api::credentials::SshCredentials) -> Option<String> {
     Some(format!("{} {}", fields.next()?, fields.next()?))
 }
 
-fn report(fingerprint: Option<String>, key_exchange: Option<String>) {
+fn report(
+    fingerprint: Option<String>,
+    key_exchange: Option<String>,
+    host_key_algorithm: Option<String>,
+) {
     let body = serde_json::to_string(&Report {
         host_key: fingerprint,
         key_exchange,
+        host_key_algorithm,
     })
     .unwrap_or_else(|_| "{}".into());
     if let Err(e) = std::fs::write(TERMINATION_LOG, body) {

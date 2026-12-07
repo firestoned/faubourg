@@ -146,3 +146,11 @@ depends on but does not open:*
 post-quantum signature key type, `ssh-mldsa44-ed25519`. russh does not implement it, so
 decision 8 stands for SSH keys with russh as the only blocker; accepting such a key is a new
 decision, for when russh has it (roadmap 05, phase D).
+
+*Amended 2026-12-06 by [ADR-0022](0022-hybrid-post-quantum-ssh-signatures.md):* russh 0.66
+implements `ssh-mldsa44-ed25519`, so the note of 2026-12-05 above is superseded. The bootstrap
+accepts the hybrid key type as a host key and as a credential key, and a Host can require it
+with `spec.ssh.signatures: PostQuantum`. Decision 2's host key algorithms gain it. Decision 8
+holds unchanged for the Kubernetes and Sigstore signatures; for SSH it now holds only for Hosts
+that do not set `signatures: PostQuantum`, which is the default while supported stable
+distributions ship an OpenSSH before 10.6.
