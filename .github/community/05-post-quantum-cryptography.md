@@ -9,7 +9,8 @@ signatures where the protocol has them; a recorded exception everywhere else. AD
 item.
 
 **Status: in progress.** Phases A to F are done, released in v0.1.9 and run live 2026-12-06.
-Phase G (ADR-0022, Accepted 2026-12-06) is implemented and not yet released or run live: the
+Phase G (ADR-0022, Accepted 2026-12-06) is implemented and released in v0.1.10, not yet run
+live: the
 bootstrap accepts the hybrid SSH key type `ssh-mldsa44-ed25519` for host and credential keys,
 prefers it wherever no pin names a classical key, and requires it only for a Host that sets
 `spec.ssh.signatures: PostQuantum`. The default is still classical, a recorded exception,
@@ -49,7 +50,7 @@ release (step 3 of *Releasing* in `docs/development.md`).
 | Image and release signing (row 11) | Sigstore's public instance and GitHub offer a post-quantum or hybrid signature |
 | The certificates of a move link (row 14) | banlieue's TLS stack can sign with ML-DSA |
 | The host provider's link to the API server (row 8) | banlieue can require the group, or the supported banlieue floor reaches v0.7.1 |
-| The hybrid signature's own caveats (row 15) | an independent audit of `ml-dsa`, a stable `ssh-key`, a settled composite draft |
+| The hybrid signature's own caveats (row 15) | an independent audit of `ml-dsa`, a russh release on the stable `ssh-key`, a settled composite draft |
 
 Done, and not in this list: key exchange. Every connection faubourg opens (SSH to a host, TLS
 to the Kubernetes API) requires hybrid ML-KEM, released in v0.1.9 and run live 2026-12-06. Their
@@ -168,7 +169,7 @@ Nothing to implement until an upstream ships. Each row becomes an accepted risk 
 | 9 | Classical key exchange to libvirtd | Debian 13's GnuTLS has no ML-KEM group | a supported distribution ships a GnuTLS with it |
 | 10 | Key exchange of the install script's download: hybrid offered, not required | `github.com` refuses a hybrid-only offer | `github.com` accepts `X25519MLKEM768` |
 | 14 | Ed25519 certificates authenticating the two ends of a move link (per move, pinned, never a CA) | rustls and aws-lc-rs offer no ML-DSA certificate for TLS; banlieue generates them | banlieue's TLS stack can sign with ML-DSA; a move's keys live only for that move, so a later break does not let a recording be decrypted |
-| 15 | Not a classical mechanism: the unaudited ML-DSA half of the hybrid SSH key type, on a release-candidate `ssh-key` and an Internet-Draft scheme (ADR-0022 decision 7). The Ed25519 half is verified as well, so the floor is the classical one of rows 3 and 4 | `ml-dsa` has no independent audit; `ssh-key` has no stable release with the key type; the draft is not an RFC, and OpenSSH renamed the type once between 10.4 and 10.6 | an audit of `ml-dsa` is published; or the draft or OpenSSH's name for the type changes, which `bootstrap-test` against a current OpenSSH would show |
+| 15 | Not a classical mechanism: the unaudited ML-DSA half of the hybrid SSH key type, on a release-candidate `ssh-key` and an Internet-Draft scheme (ADR-0022 decision 7). The Ed25519 half is verified as well, so the floor is the classical one of rows 3 and 4 | `ml-dsa` has no independent audit; russh 0.66.1 pins `ssh-key` at a release candidate (a stable 0.7.0 with the key type exists since 2026-12-05); the draft is not an RFC, and OpenSSH renamed the type once between 10.4 and 10.6 | an audit of `ml-dsa` is published; a russh release pins a stable `ssh-key`; or the draft or OpenSSH's name for the type changes, which `bootstrap-test` against a current OpenSSH would show |
 
 - [x] The accepted risks written (threat model R-21 and R-23), with R-20 for the opt-out and
       R-22 for TLS until phase C
@@ -186,6 +187,13 @@ Nothing to implement until an upstream ships. Each row becomes an accepted risk 
       has it: ADR-0022 (2026-12-06) accepts the hybrid for host and credential keys, prefers
       it where no pin names a classical key, and lets a Host require it. Built under phase G.
       The rows stay in the register for Hosts that do not require it
+- [x] Rechecked 2026-12-08, for v0.1.10. Row 15 changed: `ssh-key` 0.7.0, a stable release
+      with the key type, was published 2026-12-05, and russh 0.66.1, the latest, still pins
+      the release candidate exactly, so the blocker is a russh release; the register row,
+      threat model R-27 and the release table say so, and phase G has the item. `ml-dsa` is
+      still 0.1.2, unaudited by its README. Rows 3 and 4: Debian 13 still ships OpenSSH 10.0.
+      Rows 9 and 10 measured again on a Debian 13 host (GnuTLS 3.8.9, OpenSSL 3.5.7),
+      unchanged. Rows 6, 7, 8, 11 and 14 unchanged
 
 ### E. What faubourg configures or depends on (rows 8, 9, 10)
 
@@ -269,6 +277,9 @@ workspace with one new crate, `ml-dsa`, `ring` still its only backend, and no RS
       (which distributions have OpenSSH 10.6), the upgrade notes in
       `docs/guides/installing.md`, `docs/reference/api.md`, the README status table
 - [ ] Live: one host with a hybrid host key and hybrid credentials, `signatures: PostQuantum`
+- [ ] russh on a stable `ssh-key` (row 15): when a russh release pins `ssh-key` 0.7.0 or
+      later, the exact pin in `Cargo.toml` moves to it through the reviewed crypto group, and
+      R-27 drops the release candidate
 - [ ] The default flips to `PostQuantum` when Debian stable and an Ubuntu LTS ship OpenSSH
       10.6: a new ADR, and an upgrade note for every Host that then needs a hybrid key or an
       explicit `signatures: Classical`
@@ -276,8 +287,8 @@ workspace with one new crate, `ml-dsa`, `ring` still its only backend, and no RS
 Rechecked at each release (step 3 of *Releasing* in `docs/development.md`):
 
 - rows 3 and 4: whether Debian stable and an Ubuntu LTS ship OpenSSH 10.6 or later;
-- row 15: whether `ml-dsa` has been independently audited, whether `ssh-key` has a stable
-  release, and whether the composite-signature draft, or OpenSSH's name for the key type,
+- row 15: whether `ml-dsa` has been independently audited, whether a russh release pins a
+  stable `ssh-key`, and whether the composite-signature draft, or OpenSSH's name for the key type,
   changed.
 
 ## Out of scope

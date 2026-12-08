@@ -40,7 +40,7 @@ Check the install file's signature: it was signed by this repository's release w
 that release tag.
 
 ```sh
-VERSION=v0.1.9
+VERSION=v0.1.10
 gh release download "$VERSION" -R firestoned/faubourg -p "faubourg-$VERSION.yaml*"
 cosign verify-blob "faubourg-$VERSION.yaml" \
   --bundle "faubourg-$VERSION.yaml.bundle" \
