@@ -107,7 +107,7 @@ with both digests and attaches it with its signature. Before publishing one:
     | Rows | Look at |
     | --- | --- |
     | 3, 4 | whether Debian stable and an Ubuntu LTS ship OpenSSH 10.6 or later: when both do, making `signatures: PostQuantum` the default is a new ADR |
-    | 15 | whether RustCrypto's `ml-dsa` has been independently audited (its README says); whether `ssh-key` has a stable release; whether `draft-ietf-sshm-composite-sigs` changed, and whether an OpenSSH release renamed or changed `ssh-mldsa44-ed25519` (`make bootstrap-test` against the current OpenSSH shows a break) |
+    | 15 | whether RustCrypto's `ml-dsa` has been independently audited (its README says); whether a russh release has moved from the `ssh-key` release candidate to a stable one; whether `draft-ietf-sshm-composite-sigs` changed, and whether an OpenSSH release renamed or changed `ssh-mldsa44-ed25519` (`make bootstrap-test` against the current OpenSSH shows a break) |
     | 6, 7 | the Kubernetes release notes, for ML-DSA certificates or ServiceAccount tokens |
     | 11 | Sigstore's public instance and GitHub attestations, for a post-quantum or hybrid signature |
     | 8 | the lowest banlieue release faubourg supports, and whether banlieue can require the group |

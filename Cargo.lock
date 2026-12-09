@@ -970,7 +970,7 @@ checksum = "da7c62ceae207dd37ea5b845da6a0696c799f85e97da1ab5b7910be3c1c80223"
 
 [[package]]
 name = "faubourg-api"
-version = "0.1.9"
+version = "0.1.10"
 dependencies = [
  "clap",
  "k8s-openapi",
@@ -986,7 +986,7 @@ dependencies = [
 
 [[package]]
 name = "faubourg-bootstrap"
-version = "0.1.9"
+version = "0.1.10"
 dependencies = [
  "faubourg-api",
  "k8s-openapi",
@@ -1002,7 +1002,7 @@ dependencies = [
 
 [[package]]
 name = "faubourg-controller"
-version = "0.1.9"
+version = "0.1.10"
 dependencies = [
  "banlieue-api",
  "clap",
