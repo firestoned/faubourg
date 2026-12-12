@@ -278,9 +278,9 @@ dependencies = [
 
 [[package]]
 name = "banlieue-api"
-version = "0.6.1"
+version = "0.7.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "520f7dcf863e404f94e3e5de1d7c6e4860a84773badff2f17f55264c6919a732"
+checksum = "58bcb8e3a93ad9575433896fb3c4c04b823bf1a8eb9653c762601b09a1555d94"
 dependencies = [
  "k8s-openapi",
  "kube",
