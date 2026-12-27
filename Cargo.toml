@@ -64,7 +64,7 @@ sha2 = "0.11"
 # hybrid ML-DSA key type. Nothing with RSA, DSA, a finite-field or NIST-curve exchange, SHA-1 or
 # CBC can be negotiated. (key-encryption still builds md5, cbc and sha1 for reading older private
 # key file formats, as before.)
-russh = { version = "=0.66.1", default-features = false, features = ["ring", "kex-mlkem", "cipher-aes-ctr", "cipher-aes-gcm", "key-ecdsa", "key-encryption", "key-mldsa"] }
+russh = { version = "=0.66.2", default-features = false, features = ["ring", "kex-mlkem", "cipher-aes-ctr", "cipher-aes-gcm", "key-ecdsa", "key-encryption", "key-mldsa"] }
 
 # TLS to the Kubernetes API (ADR-0020 decision 6): kube's rustls on aws-lc-rs, the only rustls
 # backend with X25519MLKEM768. faubourg-api's `tls` module builds the provider both binaries
